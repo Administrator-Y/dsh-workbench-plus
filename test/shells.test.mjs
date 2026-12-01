@@ -17,7 +17,7 @@ import { createShellDiscovery, installShellDiscovery } from '../lib/index.js'
 let root
 
 before(async () => {
-  root = await mkdtemp(join(tmpdir(), 'dsh-sidebar-plus-'))
+  root = await mkdtemp(join(tmpdir(), 'dsh-workbench-plus-'))
 })
 
 after(async () => {
@@ -254,9 +254,9 @@ describe('installShellDiscovery', () => {
     assert.deepEqual(merged.map((item) => item.name), ['cmd.exe', 'Git Bash'])
     second()
     // The first patch was already restored by the second installer.
-    assert.equal(controller.shells.__dshSidebarPlus, undefined)
+    assert.equal(controller.shells.__dshworkbenchPlus, undefined)
     first()
-    assert.equal(controller.shells.__dshSidebarPlus, undefined)
+    assert.equal(controller.shells.__dshworkbenchPlus, undefined)
   })
 
   it('restores an inherited method by deleting the own property', async () => {

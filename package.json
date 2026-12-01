@@ -1,8 +1,8 @@
 {
-  "name": "dsh-sidebar-plus",
-  "version": "0.1.0",
+  "name": "dsh-workbench-plus",
+  "version": "0.2.0",
   "private": true,
-  "description": "DSH 侧栏增强：自动识别本机可用 Shell 并补充到“新建终端”菜单，同时让右侧栏可停靠到下方。",
+  "description": "DSH 工作台增强：自动识别本机可用 Shell 并补充到“新建终端”菜单，让右侧栏可停靠到下方，并让 file:// 等本地链接点一下就用系统默认程序打开。",
   "license": "MIT",
   "type": "module",
   "main": "./lib/index.js",
@@ -32,7 +32,9 @@
     "dsh-plugin",
     "deepseek-harness",
     "terminal",
-    "sidebar"
+    "sidebar",
+    "link",
+    "open-in-app"
   ],
   "engines": {
     "node": ">=22",

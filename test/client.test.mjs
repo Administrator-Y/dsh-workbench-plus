@@ -209,13 +209,13 @@ describe('plugin wiring', () => {
       },
     }
     assert.doesNotThrow(() => client.apply(ctx))
-    assert.equal(calls.locale.namespace, 'sidebarPlus')
+    assert.equal(calls.locale.namespace, 'workbenchPlus')
     assert.deepEqual(Object.keys(calls.locale.dictionaries.zh), Object.keys(calls.locale.dictionaries.en))
-    assert.equal(calls.bound, 'sidebarPlus')
+    assert.equal(calls.bound, 'workbenchPlus')
     assert.equal(calls.slot, 'sidebar.right.tab.guide.actions')
     assert.equal(calls.registered.definition.name, 'sidebar.right.tab.guide.actions')
-    assert.equal(calls.registered.definition.id, 'sidebar-plus-dock')
-    assert.equal(calls.registered.definition.locale, 'sidebarPlus')
+    assert.equal(calls.registered.definition.id, 'workbench-plus-dock')
+    assert.equal(calls.registered.definition.locale, 'workbenchPlus')
     const injected = calls.registered.definition.inject()
     assert.equal(typeof injected.getPosition, 'function')
     assert.equal(typeof injected.togglePosition, 'function')
@@ -375,7 +375,7 @@ describe('terminal keepMounted supplement', () => {
     assert.equal(tabs.state.subscribeCalls, 1)
     assert.equal(tabs.state.listeners.size, 1)
     assert.equal(scope.effectCleanups.length, 1)
-    assert.equal(scope.effectCleanups[0].label, 'sidebar-plus: terminal keepMounted')
+    assert.equal(scope.effectCleanups[0].label, 'workbench-plus: terminal keepMounted')
 
     runCleanups(scope.effectCleanups)
 
@@ -471,7 +471,7 @@ describe('terminal keepMounted fail-open', () => {
     assert.doesNotThrow(() => client.apply(ctx))
 
     assert.equal(scope.effectCleanups.length, 0)
-    assert.deepEqual(ctx.effects.map((entry) => entry.label), ['sidebar-plus: copy'])
+    assert.deepEqual(ctx.effects.map((entry) => entry.label), ['workbench-plus: copy'])
   })
 
   it('does nothing when sidebarRightTabs resolves to null', () => {
@@ -481,7 +481,7 @@ describe('terminal keepMounted fail-open', () => {
     assert.doesNotThrow(() => client.apply(ctx))
 
     assert.equal(scope.effectCleanups.length, 0)
-    assert.deepEqual(ctx.effects.map((entry) => entry.label), ['sidebar-plus: copy'])
+    assert.deepEqual(ctx.effects.map((entry) => entry.label), ['workbench-plus: copy'])
   })
 
   it('survives ctx.inject throwing', () => {
@@ -536,9 +536,9 @@ describe('guide action slot contract', () => {
     assert.equal(ctx.slots.state.registrations.length, 1)
     const { definition, component } = ctx.slots.state.registrations[0]
     assert.equal(definition.name, 'sidebar.right.tab.guide.actions')
-    assert.equal(definition.id, 'sidebar-plus-dock')
+    assert.equal(definition.id, 'workbench-plus-dock')
     assert.equal(definition.order, 30)
-    assert.equal(definition.locale, 'sidebarPlus')
+    assert.equal(definition.locale, 'workbenchPlus')
     assert.equal(component, internals.DockMenuItem)
     assert.equal(typeof definition.inject, 'function')
 
@@ -563,9 +563,9 @@ describe('guide action slot contract', () => {
 
       const props = ctx.slots.state.registrations[0].definition.inject()
       props.togglePosition()
-      assert.equal(JSON.parse(storage.getItem('dsh.sidebar-plus.v1')).position, 'bottom')
+      assert.equal(JSON.parse(storage.getItem('dsh.workbench-plus.v1')).position, 'bottom')
       props.togglePosition()
-      assert.equal(JSON.parse(storage.getItem('dsh.sidebar-plus.v1')).position, 'right')
+      assert.equal(JSON.parse(storage.getItem('dsh.workbench-plus.v1')).position, 'right')
     })
   })
 
@@ -595,7 +595,7 @@ describe('guide action slot contract', () => {
     assert.deepEqual(slotInjections, ['sidebar.right.tab.guide.actions'])
     assert.equal(warnings.length, 1)
     assert.match(String(warnings[0][0]), /dock menu registration failed/u)
-    assert.deepEqual(ctx.effects.map((entry) => entry.label), ['sidebar-plus: copy'])
+    assert.deepEqual(ctx.effects.map((entry) => entry.label), ['workbench-plus: copy'])
     assert.equal(typeof ctx.effects[0].cleanup, 'function')
   })
 })
@@ -606,9 +606,9 @@ describe('plugin exports', () => {
   it('declares the injected services, the internals surface and the copy', () => {
     assert.deepEqual(client.inject, ['slots', 'locale'])
     assert.equal(typeof client.apply, 'function')
-    assert.equal(internals.PACKAGE_ID, 'dsh-sidebar-plus')
-    assert.equal(internals.LOCALE_NAMESPACE, 'sidebarPlus')
-    assert.equal(internals.STORAGE_KEY, 'dsh.sidebar-plus.v1')
+    assert.equal(internals.PACKAGE_ID, 'dsh-workbench-plus')
+    assert.equal(internals.LOCALE_NAMESPACE, 'workbenchPlus')
+    assert.equal(internals.STORAGE_KEY, 'dsh.workbench-plus.v1')
     assert.equal(internals.POSITION_ATTRIBUTE, 'data-dsh-dock-position')
     assert.match(internals.DOCK_CSS, /--dsh-dock-sidebar-width/u)
     assert.equal(internals.zh.resizeAria, '调整面板高度')
@@ -873,7 +873,7 @@ function createDockEnvironment(options = {}) {
 
   const prefs = options.prefs ?? { position: 'bottom', height: 420 }
   const storage = createFakeStorage({
-    'dsh.sidebar-plus.v1': JSON.stringify(prefs),
+    'dsh.workbench-plus.v1': JSON.stringify(prefs),
   })
   const clock = createFakeClock()
   const raf = createFakeRaf()
@@ -922,8 +922,8 @@ describe('dock controller DOM lifecycle', () => {
       // The plugin stylesheet is inserted once.
       assert.equal(env.document.head.children.length, 1)
       const style = env.document.head.children[0]
-      assert.equal(style.getAttribute('data-plugin-css'), 'dsh-sidebar-plus/dock.css')
-      assert.equal(style.getAttribute('data-plugin'), 'dsh-sidebar-plus')
+      assert.equal(style.getAttribute('data-plugin-css'), 'dsh-workbench-plus/dock.css')
+      assert.equal(style.getAttribute('data-plugin'), 'dsh-workbench-plus')
       assert.equal(style.textContent, internals.DOCK_CSS)
 
       // The frame carries the position attribute and the root CSS variables.
@@ -972,12 +972,12 @@ describe('dock controller DOM lifecycle', () => {
       props.togglePosition()
       assert.equal(env.frame.getAttribute('data-dsh-dock-position'), 'bottom')
       assert.equal(
-        JSON.parse(env.storage.getItem('dsh.sidebar-plus.v1')).position,
+        JSON.parse(env.storage.getItem('dsh.workbench-plus.v1')).position,
         'bottom',
       )
 
       // Dispose removes every marker, the stylesheet and the listeners.
-      const dockEffect = findEffect(ctx, 'sidebar-plus: dock')
+      const dockEffect = findEffect(ctx, 'workbench-plus: dock')
       assert.ok(dockEffect !== undefined)
       assert.doesNotThrow(() => ctx.effects.forEach((entry) => entry.cleanup?.()))
 
@@ -1028,7 +1028,7 @@ describe('dock controller DOM lifecycle', () => {
       // Lifting the pointer commits and persists the clamped height.
       handle.dispatch('pointerup', { pointerId: 1 })
       assert.equal(env.frame.hasAttribute('data-dsh-dock-dragging'), false)
-      assert.equal(JSON.parse(env.storage.getItem('dsh.sidebar-plus.v1')).height, 600)
+      assert.equal(JSON.parse(env.storage.getItem('dsh.workbench-plus.v1')).height, 600)
 
       // Keyboard resizing steps from the current column height.
       handle.dispatch('keydown', { key: 'ArrowDown', preventDefault })
@@ -1036,7 +1036,7 @@ describe('dock controller DOM lifecycle', () => {
         env.frame.style.getPropertyValue('--dsh-dock-height'),
         '484px',
       )
-      assert.equal(JSON.parse(env.storage.getItem('dsh.sidebar-plus.v1')).height, 484)
+      assert.equal(JSON.parse(env.storage.getItem('dsh.workbench-plus.v1')).height, 484)
       handle.dispatch('keydown', { key: 'ArrowUp', shiftKey: true, preventDefault })
       assert.equal(
         env.frame.style.getPropertyValue('--dsh-dock-height'),
@@ -1049,13 +1049,13 @@ describe('dock controller DOM lifecycle', () => {
         env.frame.style.getPropertyValue('--dsh-dock-height'),
         '378px',
       )
-      assert.equal(JSON.parse(env.storage.getItem('dsh.sidebar-plus.v1')).height, 378)
+      assert.equal(JSON.parse(env.storage.getItem('dsh.workbench-plus.v1')).height, 378)
 
       // A non-primary button never starts a drag.
       handle.dispatch('pointerdown', { button: 2, pointerId: 7, clientY: 300, preventDefault })
       assert.equal(env.frame.hasAttribute('data-dsh-dock-dragging'), false)
 
-      const dockEffect = findEffect(ctx, 'sidebar-plus: dock')
+      const dockEffect = findEffect(ctx, 'workbench-plus: dock')
       assert.doesNotThrow(() => dockEffect.cleanup())
       assert.equal(env.clock.intervals.size, 0)
     })
@@ -1095,7 +1095,7 @@ describe('dock controller DOM lifecycle', () => {
       assert.equal(clock.intervals.size, 1)
       assert.equal(documentElement.style.getPropertyValue('--dsh-dock-height'), '')
 
-      const dockEffect = findEffect(ctx, 'sidebar-plus: dock')
+      const dockEffect = findEffect(ctx, 'workbench-plus: dock')
       assert.ok(dockEffect !== undefined)
       assert.doesNotThrow(() => dockEffect.cleanup())
       assert.equal(clock.intervals.size, 0)
@@ -1163,7 +1163,7 @@ describe('dock controller DOM lifecycle', () => {
       assert.equal(env.frame.style.getPropertyValue('--dsh-dock-height'), '540px')
 
       handle.dispatch('pointerup', { pointerId: 1 })
-      assert.equal(JSON.parse(env.storage.getItem('dsh.sidebar-plus.v1')).height, 540)
+      assert.equal(JSON.parse(env.storage.getItem('dsh.workbench-plus.v1')).height, 540)
     })
   })
 
@@ -1172,7 +1172,7 @@ describe('dock controller DOM lifecycle', () => {
 
     assert.doesNotThrow(() => client.apply(ctx))
 
-    assert.deepEqual(ctx.effects.map((entry) => entry.label), ['sidebar-plus: copy'])
+    assert.deepEqual(ctx.effects.map((entry) => entry.label), ['workbench-plus: copy'])
   })
 })
 

@@ -1,3 +1,9 @@
+# One composition layer for this package: the host half's Loader row.
+#
+# `package.json` `name`, this row `name`, and the `id` in `lib/client.js`'s
+# `window.__ModuleLoader__.load({ id })` must be the same string: the browser
+# half is discovered from this row's package, and it registers itself under
+# that id.
 - insert:
-    - id: sidebar-plus
-      name: dsh-sidebar-plus
+    - id: workbench-plus
+      name: dsh-workbench-plus
