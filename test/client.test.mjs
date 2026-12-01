@@ -91,6 +91,226 @@ describe('pure layout helpers', () => {
   })
 })
 
+describe('local-file link opening', () => {
+  it('decodes the file: URL shapes a Markdown destination can produce', () => {
+    assert.equal(
+      internals.decodeLocalFilePath('file:///D:/%E5%88%86%E6%9E%90%E6%95%B0%E6%8D%AE/%E6%8A%A5%E5%91%8A.html'),
+      'D:\\分析数据\\报告.html',
+    )
+    assert.equal(internals.decodeLocalFilePath('file:///D:/a/b%20c.html'), 'D:\\a\\b c.html')
+    assert.equal(internals.decodeLocalFilePath('file:///D:/a/b.html'), 'D:\\a\\b.html')
+    // A fragment or query addresses a position inside the file, not another file.
+    assert.equal(internals.decodeLocalFilePath('file:///D:/a/b.html#L20'), 'D:\\a\\b.html')
+    // UNC host keeps the share.
+    assert.equal(internals.decodeLocalFilePath('file://server/share/a.html'), '\\\\server\\share\\a.html')
+    // localhost: only if it is the whole host.
+    assert.equal(internals.decodeLocalFilePath('file://localhost/D:/a/b.html'), 'D:\\a\\b.html')
+    // A bare Windows path is accepted as-is.
+    assert.equal(internals.decodeLocalFilePath('D:\\a\\b.html'), 'D:\\a\\b.html')
+    assert.equal(internals.decodeLocalFilePath('D:/a/b.html'), 'D:/a/b.html')
+  })
+
+  it('refuses non-file destinations so the stock handling stays in charge', () => {
+    assert.equal(internals.decodeLocalFilePath('https://example.com/a.html'), null)
+    assert.equal(internals.decodeLocalFilePath('http://localhost:10584/'), null)
+    assert.equal(internals.decodeLocalFilePath('mailto:someone@example.com'), null)
+    assert.equal(internals.decodeLocalFilePath('dsh-resource://file/session/s/x.md'), null)
+    assert.equal(internals.decodeLocalFilePath('#anchor'), null)
+    assert.equal(internals.decodeLocalFilePath(''), null)
+    assert.equal(internals.decodeLocalFilePath(null), null)
+    assert.equal(internals.decodeLocalFilePath(undefined), null)
+    // `file://` with an empty path names no file.
+    assert.equal(internals.decodeLocalFilePath('file://'), null)
+  })
+
+  it('knows which schemes DSH already opens', () => {
+    for (const protocol of ['http:', 'https:', 'mailto:', 'tel:', 'dsh-resource:', 'dsh-app:']) {
+      assert.equal(internals.isNativelyHandledScheme(protocol), true, protocol)
+    }
+    for (const protocol of ['file:', 'vscode:', 'obsidian:']) {
+      assert.equal(internals.isNativelyHandledScheme(protocol), false, protocol)
+    }
+  })
+
+  /** Build a document double that records capture-phase click listeners. */
+  function createClickDocument() {
+    const listeners = []
+    return {
+      listeners,
+      baseURI: 'https://127.0.0.1:10584/',
+      addEventListener(type, listener, capture) {
+        listeners.push({ type, listener, capture })
+      },
+      removeEventListener(type, listener) {
+        const index = listeners.findIndex((entry) => entry.listener === listener)
+        if (index !== -1) listeners.splice(index, 1)
+      },
+      /** Dispatch a click through the registered capture listener. */
+      click(target, extra = {}) {
+        const event = {
+          target,
+          button: 0,
+          defaultPrevented: false,
+          preventDefaultCalls: 0,
+          stopPropagationCalls: 0,
+          preventDefault() {
+            this.defaultPrevented = true
+            this.preventDefaultCalls += 1
+          },
+          stopPropagation() {
+            this.stopPropagationCalls += 1
+          },
+          ...extra,
+        }
+        for (const entry of [...listeners]) if (entry.type === 'click') entry.listener(event)
+        return event
+      },
+    }
+  }
+
+  /** Build an element double whose closest() finds the given anchor. */
+  function createAnchorTarget(href) {
+    const anchor = {
+      href,
+      getAttribute(name) {
+        return name === 'href' ? href : null
+      },
+    }
+    const target = {
+      anchor,
+      closest(selector) {
+        return selector === 'a[href]' ? anchor : null
+      },
+    }
+    return target
+  }
+
+  it('claims a plain left click on a file: link and hands the path to the Host', async () => {
+    const document = createClickDocument()
+    const opened = []
+    const dispose = internals.installLocalLinkOpener({
+      document,
+      getOpenPath: () => (path) => {
+        opened.push(path)
+        return Promise.resolve(true)
+      },
+    })
+    assert.equal(document.listeners.length, 1)
+    assert.equal(document.listeners[0].capture, true)
+
+    const event = document.click(createAnchorTarget('file:///D:/a/report.html'))
+
+    assert.deepEqual(opened, ['D:\\a\\report.html'])
+    assert.equal(event.preventDefaultCalls, 1)
+    assert.equal(event.stopPropagationCalls, 1)
+
+    dispose()
+    assert.equal(document.listeners.length, 0)
+  })
+
+  it('leaves http(s) links and modified clicks alone', () => {
+    const document = createClickDocument()
+    const opened = []
+    internals.installLocalLinkOpener({
+      document,
+      getOpenPath: () => (path) => {
+        opened.push(path)
+        return true
+      },
+    })
+
+    const http = document.click(createAnchorTarget('https://example.com/a.html'))
+    assert.equal(http.preventDefaultCalls, 0)
+
+    const ctrl = document.click(createAnchorTarget('file:///D:/a/b.html'), { ctrlKey: true })
+    assert.equal(ctrl.preventDefaultCalls, 0)
+
+    const middle = document.click(createAnchorTarget('file:///D:/a/b.html'), { button: 1 })
+    assert.equal(middle.preventDefaultCalls, 0)
+
+    const claimed = document.click(createAnchorTarget('file:///D:/a/b.html'), { defaultPrevented: true })
+    assert.equal(claimed.preventDefaultCalls, 0)
+
+    assert.deepEqual(opened, [])
+  })
+
+  it('does not claim the click when the Host opener is unavailable', () => {
+    const document = createClickDocument()
+    internals.installLocalLinkOpener({ document, getOpenPath: () => null })
+
+    const event = document.click(createAnchorTarget('file:///D:/a/b.html'))
+
+    // Claiming a click with no opener behind it would turn "no reaction" into
+    // "no reaction, and the stock behavior was suppressed too".
+    assert.equal(event.preventDefaultCalls, 0)
+  })
+
+  it('reports a refused path after an async opener settles', async () => {
+    const document = createClickDocument()
+    const failures = []
+    internals.installLocalLinkOpener({
+      document,
+      getOpenPath: () => () => Promise.resolve(false),
+      onFailure: (path) => failures.push(path),
+    })
+
+    document.click(createAnchorTarget('file:///D:/a/b.html'))
+    await new Promise((resolve) => setImmediate(resolve))
+
+    assert.deepEqual(failures, ['D:\\a\\b.html'])
+  })
+
+  it('binds the Session Remote opener through a scoped injection', async () => {
+    const calls = []
+    const slot = { current: null }
+    const ctx = {
+      inject(names, callback) {
+        assert.deepEqual(names, ['remote', 'remote.session'])
+        callback({
+          remote: {
+            session: {
+              openWorkspacePath(request) {
+                calls.push(request)
+                return Promise.resolve({ ok: true })
+              },
+            },
+          },
+        })
+      },
+    }
+
+    internals.installHostPathOpener(ctx, slot)
+
+    assert.equal(typeof slot.current, 'function')
+    assert.equal(await slot.current('D:\\a\\b.html'), true)
+    assert.deepEqual(calls, [{ path: 'D:\\a\\b.html' }])
+  })
+
+  it('leaves the slot empty when the Session Remote lacks the opener', () => {
+    const slot = { current: null }
+    internals.installHostPathOpener(
+      { inject: (names, callback) => callback({ remote: { session: {} } }) },
+      slot,
+    )
+    assert.equal(slot.current, null)
+  })
+
+  it('survives a throwing injection', () => {
+    const slot = { current: null }
+    assert.doesNotThrow(() =>
+      internals.installHostPathOpener(
+        {
+          inject() {
+            throw new Error('client injection failed')
+          },
+        },
+        slot,
+      ),
+    )
+    assert.equal(slot.current, null)
+  })
+})
+
 describe('dock stylesheet', () => {
   it('contains the conversation-bottom dock contract and the resize handle', () => {
     assert.match(internals.DOCK_CSS, /@media \(min-width: 768px\)/u)
@@ -369,7 +589,10 @@ describe('terminal keepMounted supplement', () => {
 
     client.apply(ctx)
 
-    assert.deepEqual(ctx.injectedServices, [['sidebarRightTabs']])
+    // Two scoped bindings now exist: the terminal tab registry and the Session
+    // Remote that opens local-file links. Each namespace is bound on its own so a
+    // missing one cannot wedge the whole fiber.
+    assert.deepEqual(ctx.injectedServices, [['sidebarRightTabs'], ['remote', 'remote.session']])
     assert.equal(tabs.state.getCalls >= 1, true)
     assert.equal(definition.keepMounted, true)
     assert.equal(tabs.state.subscribeCalls, 1)
