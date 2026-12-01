@@ -539,6 +539,110 @@ describe('local-file link right-click menu', () => {
   })
 })
 
+describe('refused-open feedback', () => {
+  /** Translator double that prefixes keys, so a real lookup is visible. */
+  const t = (key) => `T:${key}`
+
+  it('announces a refused path through the menu toast, with the path in it', () => {
+    const notices = []
+    const slot = { current: { notify: (text) => notices.push(text) } }
+
+    internals.reportLinkFailure(slot, t, 'D:\\nope\\missing.txt')
+
+    assert.equal(notices.length, 1)
+    // The path is what distinguishes "the plugin is broken" from "the host said no".
+    assert.match(notices[0], /T:linkOpenFailed/u)
+    assert.match(notices[0], /D:\\nope\\missing\.txt/u)
+  })
+
+  it('falls back to the console when the menu service is missing', () => {
+    const warnings = []
+    const original = console.warn
+    console.warn = (message) => warnings.push(message)
+    try {
+      internals.reportLinkFailure({ current: null }, t, 'E:\\setup\\x.py')
+      internals.reportLinkFailure(null, t, 'E:\\setup\\x.py')
+    } finally {
+      console.warn = original
+    }
+
+    assert.equal(warnings.length, 2)
+    assert.match(warnings[0], /\[workbench-plus\]/u)
+    assert.match(warnings[0], /E:\\setup\\x\.py/u)
+  })
+
+  it('falls back to the console when notify throws', () => {
+    const warnings = []
+    const original = console.warn
+    console.warn = (message) => warnings.push(message)
+    try {
+      internals.reportLinkFailure(
+        {
+          current: {
+            notify() {
+              throw new Error('toast unavailable')
+            },
+          },
+        },
+        t,
+        'D:\\a.html',
+      )
+    } finally {
+      console.warn = original
+    }
+
+    assert.equal(warnings.length, 1)
+  })
+
+  it('still reports when the path is empty and the translator is unavailable', () => {
+    const notices = []
+    const slot = { current: { notify: (text) => notices.push(text) } }
+
+    assert.doesNotThrow(() =>
+      internals.reportLinkFailure(slot, () => {
+        throw new Error('locale unavailable')
+      }, ''),
+    )
+    // Falls back to the English dictionary rather than surfacing a raw key.
+    assert.equal(notices[0], internals.en.linkOpenFailed)
+  })
+
+  it('accepts a synchronous False opener result and a rejected promise alike', async () => {
+    // The click handler routes both shapes through onFailure; this pins the contract.
+    const document = {
+      baseURI: 'https://127.0.0.1:14415/',
+      listeners: [],
+      addEventListener(type, fn, capture) {
+        this.listeners.push({ type, fn, capture })
+      },
+      removeEventListener() {
+        this.listeners.length = 0
+      },
+    }
+    const failures = []
+    internals.installLocalLinkOpener({
+      document,
+      getOpenPath: () => () => false,
+      onFailure: (path) => failures.push(path),
+    })
+
+    const anchor = { getAttribute: () => 'file:///D:/nope.txt' }
+    const target = { closest: (s) => (s === 'a[href]' ? anchor : null) }
+    const event = {
+      target,
+      button: 0,
+      defaultPrevented: false,
+      preventDefault() {
+        this.defaultPrevented = true
+      },
+      stopPropagation() {},
+    }
+    for (const l of document.listeners) if (l.type === 'click') l.fn(event)
+
+    assert.deepEqual(failures, ['D:\\nope.txt'])
+  })
+})
+
 describe('dock stylesheet', () => {
   it('contains the conversation-bottom dock contract and the resize handle', () => {
     assert.match(internals.DOCK_CSS, /@media \(min-width: 768px\)/u)

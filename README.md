@@ -70,10 +70,27 @@ Reusing the shipped menu means future DSH additions, wording changes, icon chang
 | A link outside a conversation | Not claimed; the right click stays the browser's menu |
 | Pure Web deployment (no Host desktop) | Not claimed; DSH's stock behavior |
 
+**A refused open says so**: when the Host declines (no credentials on a share, a deleted file,
+an unreachable path), a notice appears carrying the refused path, for example:
+
+```
+The host could not open this path  \\172.16.60.83\dist\…\x86
+```
+
+It travels through DSH's own menu service (`contextMenus.notify`), so it stays visible with the
+menu closed; when that service is unavailable the plugin falls back to the browser console rather
+than swallowing the gesture.
+
+> **Telling "the plugin is broken" from "the path is unreadable"**: greyed path rows in the
+> right-click menu, or that notice on a left click, both mean the Host's verification failed.
+> Check whether the path opens in the current login session first — network shares usually need
+> `net use` or one Explorer visit with remembered credentials — instead of suspecting the plugin.
+
 **Limits**:
 
 - Custom schemes other than `file:` and bare Windows paths (`vscode:`, `obsidian:`, …) are **unsupported** — they need the Electron main process allowlist changed, which is modifying DSH itself.
 - The right-click takeover depends on DSH's `contextMenus` service and the conversation's `[data-conversation-session]` attribute. When either is missing the plugin does **not** claim the gesture and the browser's own menu stays (fail-open).
+- **Bare UNC (`\\server\share\...`) does not go through this plugin**: DSH renders it as a file/directory button, whose left click is the sidebar preview and whose right click already carries the native menu. To open a share directly in Explorer, use the `file://server/share/...` form.
 
 ## Install
 
