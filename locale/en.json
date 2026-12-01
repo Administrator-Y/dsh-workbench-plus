@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Workbench Plus",
-    "description": "Detects installed shells for the New Terminal menu, lets the right sidebar dock at the bottom, and opens local file:// links in the system default application."
+    "description": "Detects installed shells for the New Terminal menu, lets the right sidebar dock at the bottom, and makes local file:// links open in the system default application on left click and show DSH's native file menu on right click."
   }
 }

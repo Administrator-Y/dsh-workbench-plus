@@ -1,9 +1,10 @@
-# Sidebar Plus (dsh-workbench-plus)
+# Workbench Plus (dsh-workbench-plus)
 
-A DSH plugin that supplements two existing surfaces without adding a new sidebar:
+A DSH plugin that supplements three existing surfaces without adding a new sidebar:
 
 1. **Shell auto-detection** — adds installed shells that DSH does not list by default (PowerShell 7, Git Bash, WSL, Nushell) to the existing **New terminal** shell menu.
 2. **Bottom docking for the right sidebar** — the same right sidebar can dock at the bottom instead of the right edge. Its height is draggable and persists across reloads.
+3. **Local link opening** — a `file:///…` link in a transcript opens with the system default application on **left click**, and shows **DSH's own file menu** on **right click**.
 
 ## Features
 
@@ -38,6 +39,42 @@ A DSH plugin that supplements two existing surfaces without adding a new sidebar
 
 > By design this plugin does **not** rewrite DSH's built-in “right sidebar” copy; it contributes its own neutral “panel position” rows.
 
+### Local link opening
+
+**Problem**: DSH's Markdown renderer only binds click handlers and context-menu triggers to http(s) links. A `file:///…` destination becomes a plain `<a>` that looks like a link but neither clicks nor right-clicks: the left click is stopped by the Electron main process's `will-navigate` allowlist (no action, no message), and the right click yields only the browser's own menu.
+
+**Now**:
+
+- **Left click** — the path goes to the Host, which opens it with the system default application (Windows runs `explorer.exe "<file-uri>"`, the same as a double-click, so `.html` lands in the default browser).
+- **Right click** — DSH's **own file menu** opens, the same one a file-tree row or a file mention shows. Its rows come from DSH's `open-in-app` and `file-actions` plugins; this plugin reimplements none of them:
+
+| Right-click row | Provider | What it does |
+|---|---|---|
+| Open in sidebar | DSH `open-in-app` | Preview in the right sidebar (frameset pages may render blank) |
+| Open in floating pane | DSH `open-in-app` | Preview in a floating pane |
+| Reveal in file manager | DSH `open-in-app` | Select the file in Explorer |
+| Open with *&lt;app&gt;* | DSH `open-in-app` | **Live Host association lookup** — real default app name and icon |
+| Copy file path | DSH `open-in-app` | Absolute path to the clipboard |
+| Save as… | DSH `file-actions` | Save a copy elsewhere |
+
+Reusing the shipped menu means future DSH additions, wording changes, icon changes and association-lookup fixes arrive automatically, with no code change here.
+
+| Gesture | Result |
+|---|---|
+| Left click `file:///D:/…/report.html` | Opens with the system default application (the browser for `.html`); `<frameset>` reports render fully |
+| Right click `file:///D:/…/report.html` | DSH's native file menu (the six rows above) |
+| `file://server/share/…` | Handled as a UNC path |
+| `file:///D:/a.md#L42` | Menu previews land on line 42 |
+| `http` / `https` / `mailto` / `tel` | Untouched — DSH's own behavior |
+| `Ctrl`/`Cmd`/`Shift`/`Alt` + left click | Not claimed; the browser keeps its own semantics (new tab, etc.) |
+| A link outside a conversation | Not claimed; the right click stays the browser's menu |
+| Pure Web deployment (no Host desktop) | Not claimed; DSH's stock behavior |
+
+**Limits**:
+
+- Custom schemes other than `file:` and bare Windows paths (`vscode:`, `obsidian:`, …) are **unsupported** — they need the Electron main process allowlist changed, which is modifying DSH itself.
+- The right-click takeover depends on DSH's `contextMenus` service and the conversation's `[data-conversation-session]` attribute. When either is missing the plugin does **not** claim the gesture and the browser's own menu stays (fail-open).
+
 ## Install
 
 The plugin is a standard DSH bundle package (it declares `dsh.bundle.patch` and `dsh.client`).
@@ -45,7 +82,7 @@ After installing it appears on the **Plugins** page, where the switch enables an
 
 ### Option 1 — install from the DSH UI (recommended)
 
-1. Put `dsh-workbench-plus-0.2.0.tgz` anywhere stable on the machine.
+1. Put `dsh-workbench-plus-0.3.0.tgz` anywhere stable on the machine.
 2. Open DSH → **Plugins** in the left sidebar → **Add plugin**.
 3. Paste the **absolute path** of the tarball, or the absolute path of the unpacked directory, then click **Install**.
 4. Under **Installed**, make sure the **Workbench Plus** switch is **on**.

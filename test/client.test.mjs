@@ -311,6 +311,234 @@ describe('local-file link opening', () => {
   })
 })
 
+describe('local-file link right-click menu', () => {
+  /** Element double whose closest() walks a fixed ancestor map. */
+  function createAncestorTarget(ancestors) {
+    return {
+      closest(selector) {
+        return ancestors[selector] ?? null
+      },
+    }
+  }
+
+  /** Anchor double carrying one href. */
+  function createAnchor(href) {
+    return {
+      href,
+      getAttribute(name) {
+        return name === 'href' ? href : null
+      },
+    }
+  }
+
+  /** Document double recording capture-phase contextmenu listeners. */
+  function createMenuDocument(baseURI = 'https://127.0.0.1:10584/') {
+    const listeners = []
+    return {
+      listeners,
+      baseURI,
+      addEventListener(type, fn, capture) {
+        listeners.push({ type, fn, capture })
+      },
+      removeEventListener(type, fn) {
+        const index = listeners.findIndex((entry) => entry.type === type && entry.fn === fn)
+        if (index !== -1) listeners.splice(index, 1)
+      },
+      contextmenu(target, extra = {}) {
+        const event = {
+          target,
+          clientX: 40,
+          clientY: 60,
+          defaultPrevented: false,
+          preventDefaultCalls: 0,
+          stopPropagationCalls: 0,
+          preventDefault() {
+            this.defaultPrevented = true
+            this.preventDefaultCalls += 1
+          },
+          stopPropagation() {
+            this.stopPropagationCalls += 1
+          },
+          ...extra,
+        }
+        for (const entry of [...listeners]) if (entry.type === 'contextmenu') entry.fn(event)
+        return event
+      },
+    }
+  }
+
+  const HREF = 'file:///D:/reports/a.html'
+
+  it('opens the built-in file target for a link inside a conversation', () => {
+    const document = createMenuDocument()
+    const opened = []
+    const dispose = internals.installLocalLinkContextMenu({
+      document,
+      getContextMenus: () => ({ open: (target, point) => opened.push({ target, point }) }),
+    })
+    assert.equal(document.listeners[0].capture, true)
+
+    const anchor = createAnchor(HREF)
+    const sessionOwner = {
+      getAttribute(name) {
+        return name === 'data-conversation-session' ? 'session-abc' : null
+      },
+    }
+    const target = createAncestorTarget({ 'a[href]': anchor, '[data-conversation-session]': sessionOwner })
+    const event = document.contextmenu(target)
+
+    assert.equal(event.preventDefaultCalls, 1)
+    assert.deepEqual(opened, [
+      { target: { kind: 'file', value: { sessionId: 'session-abc', path: 'D:\\reports\\a.html' } }, point: { x: 40, y: 60 } },
+    ])
+
+    dispose()
+    assert.equal(document.listeners.length, 0)
+  })
+
+  it('carries a #L anchor as the line parameter', () => {
+    const document = createMenuDocument()
+    const opened = []
+    internals.installLocalLinkContextMenu({
+      document,
+      getContextMenus: () => ({ open: (target) => opened.push(target) }),
+    })
+    const anchor = createAnchor('file:///D:/reports/a.md#L42-L50')
+    const sessionOwner = { getAttribute: () => 'session-abc' }
+    document.contextmenu(
+      createAncestorTarget({ 'a[href]': anchor, '[data-conversation-session]': sessionOwner }),
+    )
+
+    assert.deepEqual(opened[0].value, { sessionId: 'session-abc', path: 'D:\\reports\\a.md', line: 42 })
+  })
+
+  it('falls back to the right sidebar surface for its Session id', () => {
+    const document = createMenuDocument()
+    const opened = []
+    internals.installLocalLinkContextMenu({
+      document,
+      getContextMenus: () => ({ open: (target) => opened.push(target) }),
+    })
+    const anchor = createAnchor(HREF)
+    const sidebarOwner = {
+      getAttribute(name) {
+        return name === 'data-sidebar-right-session' ? 'session-side' : null
+      },
+    }
+    document.contextmenu(
+      createAncestorTarget({ 'a[href]': anchor, '[data-sidebar-right-session]': sidebarOwner }),
+    )
+
+    assert.equal(opened[0].value.sessionId, 'session-side')
+  })
+
+  it('leaves http links, unknown schemes and unowned links to the browser menu', () => {
+    const document = createMenuDocument()
+    const opened = []
+    internals.installLocalLinkContextMenu({
+      document,
+      getContextMenus: () => ({ open: (target) => opened.push(target) }),
+    })
+    const sessionOwner = { getAttribute: () => 'session-abc' }
+
+    const http = document.contextmenu(
+      createAncestorTarget({
+        'a[href]': createAnchor('https://example.com/a.html'),
+        '[data-conversation-session]': sessionOwner,
+      }),
+    )
+    assert.equal(http.preventDefaultCalls, 0)
+
+    const resource = document.contextmenu(
+      createAncestorTarget({
+        'a[href]': createAnchor('dsh-resource://file/session/s/x.md'),
+        '[data-conversation-session]': sessionOwner,
+      }),
+    )
+    assert.equal(resource.preventDefaultCalls, 0)
+
+    // A file link outside any conversation has no Session to name in the target.
+    const unowned = document.contextmenu(createAncestorTarget({ 'a[href]': createAnchor(HREF) }))
+    assert.equal(unowned.preventDefaultCalls, 0)
+
+    assert.deepEqual(opened, [])
+  })
+
+  it('keeps the native menu when the context-menu service is missing', () => {
+    const document = createMenuDocument()
+    internals.installLocalLinkContextMenu({ document, getContextMenus: () => null })
+    const anchor = createAnchor(HREF)
+    const sessionOwner = { getAttribute: () => 'session-abc' }
+    const event = document.contextmenu(
+      createAncestorTarget({ 'a[href]': anchor, '[data-conversation-session]': sessionOwner }),
+    )
+
+    // Claiming without a menu behind it would leave the user with nothing at all.
+    assert.equal(event.preventDefaultCalls, 0)
+  })
+
+  it('does not reopen a gesture another handler already claimed', () => {
+    const document = createMenuDocument()
+    const opened = []
+    internals.installLocalLinkContextMenu({
+      document,
+      getContextMenus: () => ({ open: (target) => opened.push(target) }),
+    })
+    const anchor = createAnchor(HREF)
+    const sessionOwner = { getAttribute: () => 'session-abc' }
+    const event = document.contextmenu(
+      createAncestorTarget({ 'a[href]': anchor, '[data-conversation-session]': sessionOwner }),
+      { defaultPrevented: true },
+    )
+
+    assert.equal(event.preventDefaultCalls, 0)
+    assert.deepEqual(opened, [])
+  })
+
+  it('binds the context-menu service through a scoped injection', () => {
+    const slot = { current: null }
+    const service = { open() {} }
+    internals.installContextMenuService(
+      {
+        inject(names, callback) {
+          assert.deepEqual(names, ['contextMenus'])
+          callback({ get: (name) => (name === 'contextMenus' ? service : null) })
+        },
+      },
+      slot,
+    )
+    assert.equal(slot.current, service)
+  })
+
+  it('leaves the slot empty when the menu service is absent or the injection throws', () => {
+    const absent = { current: null }
+    internals.installContextMenuService({ inject: (names, cb) => cb({ get: () => null }) }, absent)
+    assert.equal(absent.current, null)
+
+    const throwing = { current: null }
+    assert.doesNotThrow(() =>
+      internals.installContextMenuService(
+        {
+          inject() {
+            throw new Error('client injection failed')
+          },
+        },
+        throwing,
+      ),
+    )
+    assert.equal(throwing.current, null)
+  })
+
+  it('reads the #L anchor without inventing one', () => {
+    assert.equal(internals.lineFromHref('file:///D:/a.md#L7'), 7)
+    assert.equal(internals.lineFromHref('file:///D:/a.md#L7-L9'), 7)
+    assert.equal(internals.lineFromHref('file:///D:/a.md'), undefined)
+    assert.equal(internals.lineFromHref('file:///D:/a.md#L0'), undefined)
+    assert.equal(internals.lineFromHref('file:///D:/a.md#heading'), undefined)
+    assert.equal(internals.lineFromHref(undefined), undefined)
+  })
+})
+
 describe('dock stylesheet', () => {
   it('contains the conversation-bottom dock contract and the resize handle', () => {
     assert.match(internals.DOCK_CSS, /@media \(min-width: 768px\)/u)
@@ -589,10 +817,15 @@ describe('terminal keepMounted supplement', () => {
 
     client.apply(ctx)
 
-    // Two scoped bindings now exist: the terminal tab registry and the Session
-    // Remote that opens local-file links. Each namespace is bound on its own so a
+    // Three scoped bindings now exist: the terminal tab registry, the Session
+    // Remote that opens local-file links, and DSH's context-menu service that
+    // supplies the right-click file menu. Each namespace is bound on its own so a
     // missing one cannot wedge the whole fiber.
-    assert.deepEqual(ctx.injectedServices, [['sidebarRightTabs'], ['remote', 'remote.session']])
+    assert.deepEqual(ctx.injectedServices, [
+      ['sidebarRightTabs'],
+      ['remote', 'remote.session'],
+      ['contextMenus'],
+    ])
     assert.equal(tabs.state.getCalls >= 1, true)
     assert.equal(definition.keepMounted, true)
     assert.equal(tabs.state.subscribeCalls, 1)
