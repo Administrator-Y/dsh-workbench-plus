@@ -1,4 +1,4 @@
-# Sidebar Plus (dsh-sidebar-plus)
+# Sidebar Plus (dsh-workbench-plus)
 
 A DSH plugin that supplements two existing surfaces without adding a new sidebar:
 
@@ -31,7 +31,7 @@ A DSH plugin that supplements two existing surfaces without adding a new sidebar
 - In bottom mode the guide becomes a top-aligned, wrapping list that scrolls vertically, with every card in a row sharing the row's height, so all cards stay reachable in a short dock (right mode keeps DSH's original layout).
 - Also in bottom mode, the sidebar's **expand and collapse** button glyphs are rotated 90° clockwise (DSH's own icon reused: the right-edge divider becomes a bottom line), so the style is identical by construction; docking back to the right, or a narrow window, keeps the stock orientation. Only the graphic is transformed — tooltip, shortcut and click behavior stay untouched.
 - **More tools** → **Dock panel to right** restores the original position; a **Reset bottom panel height** row appears while docked.
-- Position and height live in `localStorage` under `dsh.sidebar-plus.v1`.
+- Position and height live in `localStorage` under `dsh.workbench-plus.v1`.
 - Drag cost: dock variables live on the **frame element** (not `:root`, so a drag frame restyles less of the document); pointer moves only record a coordinate, coalesce in rAF, skip unchanged values and no longer force a layout read on every raw pointer event; the 1s heartbeat and width tracking pause during a drag, and panel/conversation hover hit-testing is suspended. In right mode the plugin no longer publishes a width variable, removing its per-frame contribution to DSH's own width drag (the remaining width cost is first-party conversation/terminal reflow, which this plugin does not replace).
 - Bottom mode is active only at viewport widths ≥ 768px; narrow windows, the drawer sidebar and fullscreen keep DSH's original layout.
 - Collapse/expand, session switches and page reloads keep working.
@@ -45,15 +45,15 @@ A DSH plugin that supplements two existing surfaces without adding a new sidebar
 The desktop profile installs the plugin as a **bundle**, and the Plugins page switch decides whether it is enabled:
 
 - dependency in `C:\Users\YANG\.dsh\profiles\desktop\package.json`:
-  `"dsh-sidebar-plus": "link:D:/dshplugin"`
-- the switch adds/removes `"dsh-sidebar-plus"` in `dsh.profile.bundles`. Profile management applies a toggle live: **verified in this workspace on 2026-11-05 — enabling took effect without a restart** (the client slot `sidebar-plus-dock` appeared immediately and the Host row mounted); disabling is likewise immediate.
+  `"dsh-workbench-plus": "link:D:/dshplugin"`
+- the switch adds/removes `"dsh-workbench-plus"` in `dsh.profile.bundles`. Profile management applies a toggle live: **verified in this workspace on 2026-11-05 — enabling took effect without a restart** (the client slot `sidebar-plus-dock` appeared immediately and the Host row mounted); disabling is likewise immediate.
 - after changing plugin **source**, quitting and reopening DSH completely is still recommended (`Ctrl+R` does not reload plugins).
 
 The **Plugins page toggle is the only switch**: turning it off removes the bundle entry and unloads both halves.
 
 > The plugin is currently **enabled** in this workspace (2026-11-05 16:13, enabled through the plugin manager API, equivalent to the Plugins page switch). To disable it, use that switch; do not hand-edit `cordis.patch.yml`.
 
-> Do not also add a `sidebar-plus` insert row to `cordis.patch.yml`. The bundle already inserts that loader row; a second insert made the Plugins page toggle ineffective. The current `cordis.patch.yml` contains only a note, no insert row.
+> Do not also add a `workbench-plus` insert row to `cordis.patch.yml`. The bundle already inserts that loader row; a second insert made the Plugins page toggle ineffective. The current `cordis.patch.yml` contains only a note, no insert row.
 
 ### Reinstall from the local path
 
@@ -62,9 +62,9 @@ $pnpm = 'C:\Users\YANG\AppData\Local\Programs\DeepSeek Harness\resources\runtime
 node $pnpm add --dir 'C:\Users\YANG\.dsh\profiles\desktop' 'link:D:\dshplugin'
 ```
 
-Then add `dsh-sidebar-plus` to `dsh.profile.bundles`, or use **Plugins → Add plugin → local directory** and enable it. The package declares `dsh.bundle.patch`, so it installs as a bundle.
+Then add `dsh-workbench-plus` to `dsh.profile.bundles`, or use **Plugins → Add plugin → local directory** and enable it. The package declares `dsh.bundle.patch`, so it installs as a bundle.
 
-> Do not add a `sidebar-plus` row to `cordis.patch.yml` as well. The bundle already inserts it; a duplicate makes the Plugins page toggle ineffective.
+> Do not add a `workbench-plus` row to `cordis.patch.yml` as well. The bundle already inserts it; a duplicate makes the Plugins page toggle ineffective.
 
 ## Disable / uninstall
 
@@ -72,9 +72,9 @@ Then add `dsh-sidebar-plus` to `dsh.profile.bundles`, or use **Plugins → Add p
 - **Uninstall**:
   ```powershell
   $pnpm = 'C:\Users\YANG\AppData\Local\Programs\DeepSeek Harness\resources\runtime\primary-runtime\dependencies\pnpm\bin\pnpm.mjs'
-  node $pnpm remove --dir 'C:\Users\YANG\.dsh\profiles\desktop' dsh-sidebar-plus
+  node $pnpm remove --dir 'C:\Users\YANG\.dsh\profiles\desktop' dsh-workbench-plus
   ```
-  and remove `dsh-sidebar-plus` from `dsh.profile.bundles`.
+  and remove `dsh-workbench-plus` from `dsh.profile.bundles`.
 
 Disabling restores `terminalController.shells` and removes the injected dock style, attributes, handle and CSS variables.
 
