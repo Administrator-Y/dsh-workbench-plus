@@ -1,0 +1,50 @@
+{
+  "name": "dsh-sidebar-plus",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DSH 侧栏增强：自动识别本机可用 Shell 并补充到“新建终端”菜单，同时让右侧栏可停靠到下方。",
+  "license": "MIT",
+  "type": "module",
+  "main": "./lib/index.js",
+  "scripts": {
+    "test": "node --test test/shells.test.mjs test/client.test.mjs",
+    "check": "node --check lib/client.js && node --check lib/index.js && node --check lib/shells.js"
+  },
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "lib/index.js",
+    "lib/shells.js",
+    "lib/client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "LICENSE",
+    "README.md",
+    "README.zh.md"
+  ],
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "terminal",
+    "sidebar"
+  ],
+  "engines": {
+    "node": ">=22",
+    "dsh": ">=0.2.1-rc.1 <0.3.0-0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    }
+  }
+}

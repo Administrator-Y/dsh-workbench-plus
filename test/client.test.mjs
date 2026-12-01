@@ -1,0 +1,1178 @@
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+
+/** Captured ModuleLoader definition from the client bundle. */
+let definition
+
+globalThis.window = {
+  __ModuleLoader__: {
+    load(value) {
+      definition = value
+    },
+  },
+}
+
+await import('../lib/client.js')
+
+const PRIMITIVES = '@deepseek-ai/dsh-client-ui-primitives'
+const react = {
+  Fragment: Symbol.for('test.fragment'),
+  createElement(type, props, ...children) {
+    const merged = { ...(props ?? {}) }
+    if (children.length === 1) merged.children = children[0]
+    else if (children.length > 1) merged.children = children
+    return { type, props: merged, children }
+  },
+}
+const primitives = {
+  MenuItemButton: function MenuItemButton() {},
+}
+const client = definition.factory((name) => {
+  if (name === 'react') return react
+  if (name === PRIMITIVES) return primitives
+  throw new Error(`unexpected module: ${name}`)
+})
+const internals = client.__internals
+
+describe('pure layout helpers', () => {
+  it('parses the left sidebar track from the frame inline columns', () => {
+    assert.equal(internals.parseSidebarTrack('280px minmax(400px, 1fr) minmax(0px, 630px)'), 280)
+    assert.equal(internals.parseSidebarTrack('56px minmax(0px, 1fr) 0px'), 56)
+    assert.equal(internals.parseSidebarTrack('0px minmax(400px, 1fr) 0px'), 0)
+    assert.equal(internals.parseSidebarTrack('minmax(400px, 1fr) 0px 0px'), null)
+    assert.equal(internals.parseSidebarTrack(''), null)
+    assert.equal(internals.parseSidebarTrack(undefined), null)
+  })
+
+  it('clamps the bottom panel height', () => {
+    assert.equal(internals.clampDockHeight(300, 900), 300)
+    assert.equal(internals.clampDockHeight(10, 900), 160)
+    assert.equal(internals.clampDockHeight(2_000, 900), 675)
+    assert.equal(internals.clampDockHeight(Number.NaN, 800), 336)
+  })
+
+  it('normalizes stored preferences and tolerates bad values', () => {
+    assert.deepEqual(internals.normalizePrefs({ position: 'bottom', height: '420' }), {
+      position: 'bottom',
+      height: 420,
+    })
+    assert.deepEqual(internals.normalizePrefs({ position: 'other', height: -1 }), {
+      position: 'right',
+      height: null,
+    })
+    assert.deepEqual(internals.normalizePrefs(null), { position: 'right', height: null })
+  })
+
+  it('reads and writes preferences without throwing on storage failure', () => {
+    const map = new Map()
+    const storage = {
+      getItem(key) {
+        return map.has(key) ? map.get(key) : null
+      },
+      setItem(key, value) {
+        map.set(key, value)
+      },
+    }
+    assert.deepEqual(internals.readPrefs(storage), { position: 'right', height: null })
+    internals.writePrefs(storage, { position: 'bottom', height: 400 })
+    assert.deepEqual(internals.readPrefs(storage), { position: 'bottom', height: 400 })
+
+    const throwing = {
+      getItem() {
+        throw new Error('no storage')
+      },
+      setItem() {
+        throw new Error('no storage')
+      },
+    }
+    assert.deepEqual(internals.readPrefs(throwing), { position: 'right', height: null })
+    assert.doesNotThrow(() => internals.writePrefs(throwing, { position: 'bottom', height: 400 }))
+    assert.deepEqual(internals.readPrefs(null), { position: 'right', height: null })
+  })
+})
+
+describe('dock stylesheet', () => {
+  it('contains the conversation-bottom dock contract and the resize handle', () => {
+    assert.match(internals.DOCK_CSS, /@media \(min-width: 768px\)/u)
+    assert.match(internals.DOCK_CSS, /data-rightbar-col/u)
+    assert.match(internals.DOCK_CSS, /data-dsh-dock-handle/u)
+    assert.match(internals.DOCK_CSS, /data-dsh-dock-center-col/u)
+    assert.match(internals.DOCK_CSS, /position: absolute !important/u)
+    assert.match(internals.DOCK_CSS, /padding-bottom: var\(--dsh-dock-row/u)
+    assert.match(internals.DOCK_CSS, /left: var\(--dsh-dock-sidebar-width/u)
+    assert.match(internals.DOCK_CSS, /data-rightbar-fullscreen/u)
+    assert.match(internals.DOCK_CSS, /data-rightbar-collapsed/u)
+    // The old full-page bottom row contract must be gone.
+    assert.doesNotMatch(internals.DOCK_CSS, /grid-template-rows/u)
+  })
+
+  it('lays the guide out horizontally and scrolls it while docked at the bottom', () => {
+    assert.match(internals.DOCK_CSS, /\[data-dsh-dock-position="bottom"\] \[data-sidebar-right-guide\]/u)
+    assert.match(internals.DOCK_CSS, /flex-wrap: wrap !important/u)
+    assert.match(internals.DOCK_CSS, /justify-content: flex-start !important/u)
+    assert.match(internals.DOCK_CSS, /align-items: stretch !important/u)
+    assert.match(internals.DOCK_CSS, /align-content: flex-start !important/u)
+    assert.match(internals.DOCK_CSS, /overflow-y: auto/u)
+    assert.match(internals.DOCK_CSS, /\[data-sidebar-right-guide\] > div \{[^}]*display: flex/u)
+    assert.match(internals.DOCK_CSS, /\[data-sidebar-right-guide\] > div > \* \{[^}]*flex: 1 1 auto/u)
+    assert.match(internals.DOCK_CSS, /\[data-sidebar-right-guide\] > span:first-child \{ display: none !important; \}/u)
+    assert.match(internals.DOCK_CSS, /\[data-sidebar-right-guide\]::after \{ content: none !important; \}/u)
+  })
+
+  it('rotates the stock expand/collapse glyph only in bottom mode', () => {
+    assert.match(internals.DOCK_CSS, /\[data-dsh-dock-position="bottom"\] \[data-sidebar-right-expand\] svg/u)
+    assert.match(internals.DOCK_CSS, /\[data-dsh-dock-position="bottom"\] \[data-sidebar-right-toggle\] svg/u)
+    assert.match(internals.DOCK_CSS, /transform: rotate\(90deg\) scaleX\(-1\)/u)
+  })
+})
+
+describe('More tools row', () => {
+  const noop = () => {}
+
+  it('offers docking to the bottom while on the right', () => {
+    const result = internals.DockMenuItem({
+      t: (key) => `T:${key}`,
+      getPosition: () => 'right',
+      togglePosition: noop,
+      resetHeight: noop,
+      onDismiss: noop,
+    })
+    const rows = result.children[0]
+    assert.equal(rows.length, 1)
+    assert.equal(rows[0].props.children, 'T:dockToBottom')
+  })
+
+  it('offers docking back to the right and a height reset at the bottom', () => {
+    const result = internals.DockMenuItem({
+      t: (key) => `T:${key}`,
+      getPosition: () => 'bottom',
+      togglePosition: noop,
+      resetHeight: noop,
+      onDismiss: noop,
+    })
+    const rows = result.children[0]
+    assert.equal(rows.length, 2)
+    assert.equal(rows[0].props.children, 'T:dockToRight')
+    assert.equal(rows[1].props.children, 'T:resetHeight')
+    assert.equal(rows[1].props.separatorBefore, true)
+  })
+
+  it('dismisses the menu and toggles the position', () => {
+    let dismissed = 0
+    let toggled = 0
+    const result = internals.DockMenuItem({
+      t: (key) => key,
+      getPosition: () => 'right',
+      togglePosition: () => {
+        toggled += 1
+      },
+      resetHeight: noop,
+      onDismiss: () => {
+        dismissed += 1
+      },
+    })
+    result.children[0][0].props.onSelect()
+    assert.equal(dismissed, 1)
+    assert.equal(toggled, 1)
+  })
+})
+
+describe('plugin wiring', () => {
+  it('registers the locale dictionary and the guide action slot without a DOM', () => {
+    const calls = { effects: [], locale: null, bound: null, slot: null, registered: null }
+    const ctx = {
+      locale: {
+        register(namespace, dictionaries) {
+          calls.locale = { namespace, dictionaries }
+          return () => {}
+        },
+        bind(namespace) {
+          calls.bound = namespace
+          return (key) => `T:${key}`
+        },
+      },
+      slots: {
+        inject(name, factory) {
+          calls.slot = name
+          factory()
+          return () => {}
+        },
+        register(definitionValue, component) {
+          calls.registered = { definition: definitionValue, component }
+          return () => {}
+        },
+      },
+      effect(fn, label) {
+        const cleanup = fn()
+        calls.effects.push({ label, cleanup })
+        return cleanup
+      },
+    }
+    assert.doesNotThrow(() => client.apply(ctx))
+    assert.equal(calls.locale.namespace, 'sidebarPlus')
+    assert.deepEqual(Object.keys(calls.locale.dictionaries.zh), Object.keys(calls.locale.dictionaries.en))
+    assert.equal(calls.bound, 'sidebarPlus')
+    assert.equal(calls.slot, 'sidebar.right.tab.guide.actions')
+    assert.equal(calls.registered.definition.name, 'sidebar.right.tab.guide.actions')
+    assert.equal(calls.registered.definition.id, 'sidebar-plus-dock')
+    assert.equal(calls.registered.definition.locale, 'sidebarPlus')
+    const injected = calls.registered.definition.inject()
+    assert.equal(typeof injected.getPosition, 'function')
+    assert.equal(typeof injected.togglePosition, 'function')
+    assert.equal(typeof injected.resetHeight, 'function')
+    assert.equal(calls.effects.length, 1)
+    assert.equal(typeof calls.effects[0].cleanup, 'function')
+  })
+})
+
+// ==========================================================================
+// Regression tests: keepMounted supplement, menu contract, dock lifecycle.
+// These are appended on purpose; the original 22 tests above stay untouched.
+// ==========================================================================
+
+// == Shared test doubles for the client wiring =============================
+
+/** Locale service double: registration succeeds, translation falls back. */
+function createLocaleStub() {
+  const calls = { registered: [], bound: null }
+  return {
+    calls,
+    register(namespace, dictionaries) {
+      calls.registered.push({ namespace, dictionaries })
+      return () => {}
+    },
+    bind(namespace) {
+      calls.bound = namespace
+      return (key) => key
+    },
+  }
+}
+
+/** Slot service double: captures injected slot names and registrations. */
+function createSlotsStub() {
+  const state = { injected: [], registrations: [] }
+  return {
+    state,
+    inject(name, factory) {
+      state.injected.push(name)
+      return factory()
+    },
+    register(definition, component) {
+      state.registrations.push({ definition, component })
+      return () => {}
+    },
+  }
+}
+
+/**
+ * Client plugin context double. `effect` and `inject` run synchronously,
+ * mirroring the client runtime the hand-written module bundle assumes.
+ */
+function createClientCtx(options = {}) {
+  const effects = []
+  const injectedServices = []
+  const ctx = {
+    effects,
+    injectedServices,
+    locale: options.locale ?? createLocaleStub(),
+    slots: options.slots ?? createSlotsStub(),
+    effect(fn, label) {
+      const cleanup = fn()
+      effects.push({ label, cleanup })
+      return cleanup
+    },
+  }
+  if (options.withoutInject !== true) {
+    ctx.inject = options.inject ?? function inject(names, callback) {
+      injectedServices.push([...names])
+      callback(options.scope ?? createScope(null))
+    }
+  }
+  return ctx
+}
+
+/** KeepMounted scope double: `get` resolves services, `effect` records cleanup. */
+function createScope(tabs, options = {}) {
+  const effectCleanups = []
+  const scope = {
+    effectCleanups,
+    effect(fn, label) {
+      const cleanup = fn()
+      effectCleanups.push({ label, cleanup })
+      return cleanup
+    },
+  }
+  if (options.getThrows === true) {
+    scope.get = () => {
+      throw new Error('client service unavailable')
+    }
+  } else if (options.noGet === true) {
+    if (options.propertyTabs !== undefined) scope.sidebarRightTabs = options.propertyTabs
+  } else {
+    scope.get = (name) => (name === 'sidebarRightTabs' ? tabs : null)
+  }
+  return scope
+}
+
+/** Tab registry double exposing get/subscribe plus a publish() test helper. */
+function createTabsRegistry(initialDefinition, options = {}) {
+  const state = {
+    definition: initialDefinition,
+    listeners: new Set(),
+    getCalls: 0,
+    subscribeCalls: 0,
+    unsubscribeCalls: 0,
+  }
+  return {
+    state,
+    get(id) {
+      state.getCalls += 1
+      if (options.getThrows === true) throw new Error('tab registry unavailable')
+      return id === 'terminal' ? state.definition : null
+    },
+    subscribe(listener) {
+      state.subscribeCalls += 1
+      if (options.subscribeThrows === true) throw new Error('subscribe unavailable')
+      state.listeners.add(listener)
+      return () => {
+        state.unsubscribeCalls += 1
+        state.listeners.delete(listener)
+      }
+    },
+    publish(next) {
+      state.definition = next
+      for (const listener of [...state.listeners]) listener()
+    },
+  }
+}
+
+/** Run effect cleanups newest-first, the way a real plugin disposal does. */
+function runCleanups(entries) {
+  for (const entry of [...entries].reverse()) {
+    if (typeof entry.cleanup === 'function') entry.cleanup()
+  }
+}
+
+/** Locate one effect entry by its registered label. */
+function findEffect(ctx, label) {
+  return ctx.effects.find((entry) => entry.label === label)
+}
+
+// == keepMounted supplement ================================================
+
+describe('terminal keepMounted supplement', () => {
+  it('sets keepMounted on the built-in terminal definition and restores it on dispose', () => {
+    const definition = { title: 'Terminal', keepMounted: false }
+    const tabs = createTabsRegistry(definition)
+    const scope = createScope(tabs)
+    const ctx = createClientCtx({ scope })
+
+    client.apply(ctx)
+
+    assert.deepEqual(ctx.injectedServices, [['sidebarRightTabs']])
+    assert.equal(tabs.state.getCalls >= 1, true)
+    assert.equal(definition.keepMounted, true)
+    assert.equal(tabs.state.subscribeCalls, 1)
+    assert.equal(tabs.state.listeners.size, 1)
+    assert.equal(scope.effectCleanups.length, 1)
+    assert.equal(scope.effectCleanups[0].label, 'sidebar-plus: terminal keepMounted')
+
+    runCleanups(scope.effectCleanups)
+
+    assert.equal(definition.keepMounted, false)
+    assert.equal(tabs.state.unsubscribeCalls, 1)
+    assert.equal(tabs.state.listeners.size, 0)
+  })
+
+  it('removes the added flag when the definition had no own keepMounted', () => {
+    const definition = { title: 'Terminal' }
+    const tabs = createTabsRegistry(definition)
+    const scope = createScope(tabs)
+    const ctx = createClientCtx({ scope })
+
+    client.apply(ctx)
+
+    assert.equal(Object.prototype.hasOwnProperty.call(definition, 'keepMounted'), true)
+    assert.equal(Object.keys(definition).includes('keepMounted'), true)
+
+    runCleanups(scope.effectCleanups)
+
+    assert.equal(Object.prototype.hasOwnProperty.call(definition, 'keepMounted'), false)
+    assert.equal('keepMounted' in definition, false)
+  })
+
+  it('re-applies keepMounted when the registry publishes a new definition', () => {
+    const first = { title: 'v1', keepMounted: 'legacy' }
+    const tabs = createTabsRegistry(first)
+    const scope = createScope(tabs)
+    const ctx = createClientCtx({ scope })
+
+    client.apply(ctx)
+    assert.equal(first.keepMounted, true)
+
+    const second = { title: 'v2' }
+    tabs.publish(second)
+    assert.equal(first.keepMounted, 'legacy')
+    assert.equal(second.keepMounted, true)
+
+    tabs.publish(second)
+    assert.equal(second.keepMounted, true)
+    assert.deepEqual(tabs.state.definition, second)
+
+    runCleanups(scope.effectCleanups)
+
+    assert.equal(Object.prototype.hasOwnProperty.call(second, 'keepMounted'), false)
+    assert.equal(first.keepMounted, 'legacy')
+    assert.equal(tabs.state.unsubscribeCalls, 1)
+
+    const late = { title: 'v3' }
+    tabs.publish(late)
+    assert.equal(Object.prototype.hasOwnProperty.call(late, 'keepMounted'), false)
+  })
+})
+
+// == keepMounted fail-open ================================================
+
+describe('terminal keepMounted fail-open', () => {
+  it('leaves a frozen definition untouched', () => {
+    const definition = Object.freeze({ title: 'Terminal' })
+    const tabs = createTabsRegistry(definition)
+    const scope = createScope(tabs)
+    const ctx = createClientCtx({ scope })
+
+    assert.doesNotThrow(() => client.apply(ctx))
+
+    assert.equal(Object.isFrozen(definition), true)
+    assert.equal('keepMounted' in definition, false)
+    assert.equal(tabs.state.subscribeCalls, 1)
+
+    assert.doesNotThrow(() => runCleanups(scope.effectCleanups))
+    assert.equal('keepMounted' in definition, false)
+    assert.equal(tabs.state.unsubscribeCalls, 1)
+  })
+
+  it('ignores a tab registry whose get throws', () => {
+    const definition = { title: 'Terminal' }
+    const tabs = createTabsRegistry(definition, { getThrows: true })
+    const scope = createScope(tabs)
+    const ctx = createClientCtx({ scope })
+
+    assert.doesNotThrow(() => client.apply(ctx))
+
+    assert.equal(Object.prototype.hasOwnProperty.call(definition, 'keepMounted'), false)
+    assert.doesNotThrow(() => runCleanups(scope.effectCleanups))
+    assert.equal(Object.prototype.hasOwnProperty.call(definition, 'keepMounted'), false)
+  })
+
+  it('does nothing when the scope cannot provide sidebarRightTabs', () => {
+    const scope = createScope(null, { getThrows: true })
+    const ctx = createClientCtx({ scope })
+
+    assert.doesNotThrow(() => client.apply(ctx))
+
+    assert.equal(scope.effectCleanups.length, 0)
+    assert.deepEqual(ctx.effects.map((entry) => entry.label), ['sidebar-plus: copy'])
+  })
+
+  it('does nothing when sidebarRightTabs resolves to null', () => {
+    const scope = createScope(null)
+    const ctx = createClientCtx({ scope })
+
+    assert.doesNotThrow(() => client.apply(ctx))
+
+    assert.equal(scope.effectCleanups.length, 0)
+    assert.deepEqual(ctx.effects.map((entry) => entry.label), ['sidebar-plus: copy'])
+  })
+
+  it('survives ctx.inject throwing', () => {
+    const ctx = createClientCtx({
+      inject() {
+        throw new Error('client injection failed')
+      },
+    })
+
+    assert.doesNotThrow(() => client.apply(ctx))
+    assert.deepEqual(ctx.injectedServices, [])
+  })
+
+  it('survives a tabs.subscribe that throws', () => {
+    const definition = { keepMounted: false }
+    const tabs = createTabsRegistry(definition, { subscribeThrows: true })
+    const scope = createScope(tabs)
+    const ctx = createClientCtx({ scope })
+
+    assert.doesNotThrow(() => client.apply(ctx))
+    assert.equal(definition.keepMounted, true)
+
+    assert.doesNotThrow(() => runCleanups(scope.effectCleanups))
+    assert.equal(definition.keepMounted, false)
+  })
+
+  it('falls back to the scope property when get is missing', () => {
+    const definition = { title: 'Terminal' }
+    const tabs = createTabsRegistry(definition)
+    const scope = createScope(null, { noGet: true, propertyTabs: tabs })
+    const ctx = createClientCtx({ scope })
+
+    client.apply(ctx)
+
+    assert.equal(definition.keepMounted, true)
+    assert.equal(scope.effectCleanups.length, 1)
+
+    runCleanups(scope.effectCleanups)
+    assert.equal(Object.prototype.hasOwnProperty.call(definition, 'keepMounted'), false)
+  })
+})
+
+// == Guide action slot contract ==========================================
+
+describe('guide action slot contract', () => {
+  it('registers order 30, the locale namespace and the DockMenuItem component', () => {
+    const ctx = createClientCtx()
+
+    client.apply(ctx)
+
+    assert.deepEqual(ctx.slots.state.injected, ['sidebar.right.tab.guide.actions'])
+    assert.equal(ctx.slots.state.registrations.length, 1)
+    const { definition, component } = ctx.slots.state.registrations[0]
+    assert.equal(definition.name, 'sidebar.right.tab.guide.actions')
+    assert.equal(definition.id, 'sidebar-plus-dock')
+    assert.equal(definition.order, 30)
+    assert.equal(definition.locale, 'sidebarPlus')
+    assert.equal(component, internals.DockMenuItem)
+    assert.equal(typeof definition.inject, 'function')
+
+    const props = definition.inject()
+    assert.equal(typeof props.getPosition, 'function')
+    assert.equal(typeof props.togglePosition, 'function')
+    assert.equal(typeof props.resetHeight, 'function')
+    assert.equal(props.getPosition(), 'right')
+    props.togglePosition()
+    assert.equal(props.getPosition(), 'bottom')
+    props.togglePosition()
+    assert.equal(props.getPosition(), 'right')
+    assert.doesNotThrow(() => props.resetHeight())
+  })
+
+  it('persists the position toggle when storage is available', () => {
+    const storage = createFakeStorage()
+
+    withFakeGlobals({ localStorage: storage }, () => {
+      const ctx = createClientCtx()
+      client.apply(ctx)
+
+      const props = ctx.slots.state.registrations[0].definition.inject()
+      props.togglePosition()
+      assert.equal(JSON.parse(storage.getItem('dsh.sidebar-plus.v1')).position, 'bottom')
+      props.togglePosition()
+      assert.equal(JSON.parse(storage.getItem('dsh.sidebar-plus.v1')).position, 'right')
+    })
+  })
+
+  it('does not break startup when slot registration throws', () => {
+    const slotInjections = []
+    const warnings = []
+    const slots = {
+      inject(name, factory) {
+        slotInjections.push(name)
+        return factory()
+      },
+      register() {
+        throw new Error('slot registry rejected the row')
+      },
+    }
+    const ctx = createClientCtx({ slots })
+    const originalWarn = console.warn
+    console.warn = (...args) => {
+      warnings.push(args)
+    }
+    try {
+      assert.doesNotThrow(() => client.apply(ctx))
+    } finally {
+      console.warn = originalWarn
+    }
+
+    assert.deepEqual(slotInjections, ['sidebar.right.tab.guide.actions'])
+    assert.equal(warnings.length, 1)
+    assert.match(String(warnings[0][0]), /dock menu registration failed/u)
+    assert.deepEqual(ctx.effects.map((entry) => entry.label), ['sidebar-plus: copy'])
+    assert.equal(typeof ctx.effects[0].cleanup, 'function')
+  })
+})
+
+// == Plugin export contract ==============================================
+
+describe('plugin exports', () => {
+  it('declares the injected services, the internals surface and the copy', () => {
+    assert.deepEqual(client.inject, ['slots', 'locale'])
+    assert.equal(typeof client.apply, 'function')
+    assert.equal(internals.PACKAGE_ID, 'dsh-sidebar-plus')
+    assert.equal(internals.LOCALE_NAMESPACE, 'sidebarPlus')
+    assert.equal(internals.STORAGE_KEY, 'dsh.sidebar-plus.v1')
+    assert.equal(internals.POSITION_ATTRIBUTE, 'data-dsh-dock-position')
+    assert.match(internals.DOCK_CSS, /--dsh-dock-sidebar-width/u)
+    assert.equal(internals.zh.resizeAria, '调整面板高度')
+    assert.equal(internals.en.resizeAria, 'Resize panel')
+    assert.deepEqual(Object.keys(internals.zh).sort(), Object.keys(internals.en).sort())
+  })
+})
+
+// == Minimal fake DOM for the dock controller =============================
+
+/** Style double with the setProperty/removeProperty surface used by client.js. */
+function createFakeStyle() {
+  const properties = new Map()
+  return {
+    properties,
+    gridTemplateColumns: '',
+    setProperty(name, value) {
+      properties.set(String(name), String(value))
+    },
+    removeProperty(name) {
+      const key = String(name)
+      if (!properties.has(key)) return undefined
+      properties.delete(key)
+      return ''
+    },
+    getPropertyValue(name) {
+      return properties.get(String(name)) ?? ''
+    },
+  }
+}
+
+/** Element double covering attributes, listeners, children and the bounding rect. */
+function createFakeElement(tagName) {
+  const attributes = new Map()
+  const listeners = new Map()
+  const rect = { height: 0, width: 0, top: 0, left: 0, bottom: 0, right: 0 }
+  const element = {
+    tagName: String(tagName).toUpperCase(),
+    nodeType: 1,
+    parentElement: null,
+    children: [],
+    style: createFakeStyle(),
+    isConnected: true,
+    textContent: '',
+    _rect: rect,
+    _attributes: attributes,
+    _listeners: listeners,
+    get previousElementSibling() {
+      if (element.parentElement === null) return null
+      const index = element.parentElement.children.indexOf(element)
+      return index > 0 ? element.parentElement.children[index - 1] : null
+    },
+    setAttribute(name, value) {
+      attributes.set(String(name), String(value))
+    },
+    getAttribute(name) {
+      const key = String(name)
+      return attributes.has(key) ? attributes.get(key) : null
+    },
+    hasAttribute(name) {
+      return attributes.has(String(name))
+    },
+    removeAttribute(name) {
+      attributes.delete(String(name))
+    },
+    addEventListener(type, listener) {
+      const key = String(type)
+      if (!listeners.has(key)) listeners.set(key, [])
+      listeners.get(key).push(listener)
+    },
+    removeEventListener(type, listener) {
+      const list = listeners.get(String(type)) ?? []
+      const index = list.indexOf(listener)
+      if (index >= 0) list.splice(index, 1)
+    },
+    dispatch(type, event = {}) {
+      for (const listener of [...(listeners.get(String(type)) ?? [])]) listener(event)
+    },
+    appendChild(child) {
+      if (child.parentElement !== null) child.parentElement.removeChild(child)
+      child.parentElement = element
+      element.children.push(child)
+      return child
+    },
+    removeChild(child) {
+      const index = element.children.indexOf(child)
+      if (index >= 0) element.children.splice(index, 1)
+      if (child.parentElement === element) child.parentElement = null
+      child.isConnected = false
+      return child
+    },
+    remove() {
+      if (element.parentElement !== null) element.parentElement.removeChild(element)
+      element.isConnected = false
+    },
+    getBoundingClientRect() {
+      return { ...rect }
+    },
+    setPointerCapture() {},
+    releasePointerCapture() {},
+  }
+  return element
+}
+
+/** Document double resolving the rightbar column and the plugin style tag. */
+function createFakeDocument(nodes = {}) {
+  const head = createFakeElement('head')
+  const body = createFakeElement('body')
+  const documentElement = createFakeElement('html')
+  const document = {
+    head,
+    body,
+    documentElement,
+    nodes,
+    createElement(tagName) {
+      return createFakeElement(tagName)
+    },
+    querySelector(selector) {
+      if (selector === '[data-rightbar-col]') return nodes.rightbarCol ?? null
+      const styleSelector = /^style\[data-plugin-css="(.+)"\]$/u.exec(selector)
+      if (styleSelector !== null) {
+        return (
+          head.children.find((child) => child.getAttribute('data-plugin-css') === styleSelector[1]) ??
+          null
+        )
+      }
+      return null
+    },
+    querySelectorAll() {
+      return []
+    },
+  }
+  return document
+}
+
+/** Window double with innerHeight, resize listeners and getComputedStyle. */
+function createFakeWindow(innerHeight = 900) {
+  const listeners = new Map()
+  const window = {
+    innerHeight,
+    _listeners: listeners,
+    addEventListener(type, listener) {
+      const key = String(type)
+      if (!listeners.has(key)) listeners.set(key, [])
+      listeners.get(key).push(listener)
+    },
+    removeEventListener(type, listener) {
+      const list = listeners.get(String(type)) ?? []
+      const index = list.indexOf(listener)
+      if (index >= 0) list.splice(index, 1)
+    },
+    dispatch(type, event = {}) {
+      for (const listener of [...(listeners.get(String(type)) ?? [])]) listener(event)
+    },
+    getComputedStyle() {
+      return { gridTemplateColumns: '' }
+    },
+  }
+  return window
+}
+
+/** MutationObserver double recording observe()/disconnect() calls. */
+function createFakeMutationObserver() {
+  const instances = []
+  function FakeMutationObserver(callback) {
+    const instance = {
+      callback,
+      observeCalls: [],
+      disconnectCalls: 0,
+      observe(target, options) {
+        instance.observeCalls.push({ target, options })
+      },
+      disconnect() {
+        instance.disconnectCalls += 1
+      },
+    }
+    instances.push(instance)
+    return instance
+  }
+  FakeMutationObserver.instances = instances
+  return FakeMutationObserver
+}
+
+/** setInterval/clearInterval double so the heartbeat never leaks a real timer. */
+function createFakeClock() {
+  const intervals = new Map()
+  let nextId = 1
+  return {
+    intervals,
+    setInterval(callback, delay) {
+      const id = nextId
+      nextId += 1
+      intervals.set(id, { callback, delay })
+      return id
+    },
+    clearInterval(id) {
+      intervals.delete(id)
+    },
+    tickAll() {
+      for (const entry of [...intervals.values()]) entry.callback()
+    },
+  }
+}
+
+/** requestAnimationFrame double that defers work until flush(). */
+function createFakeRaf() {
+  const pending = new Map()
+  let nextId = 1
+  return {
+    pending,
+    requestAnimationFrame(callback) {
+      const id = nextId
+      nextId += 1
+      pending.set(id, callback)
+      return id
+    },
+    cancelAnimationFrame(id) {
+      pending.delete(id)
+    },
+    flush() {
+      const callbacks = [...pending.values()]
+      pending.clear()
+      for (const callback of callbacks) callback()
+    },
+  }
+}
+
+/** Storage double backed by a Map. */
+function createFakeStorage(initial = {}) {
+  const values = new Map(Object.entries(initial))
+  return {
+    values,
+    getItem(key) {
+      return values.has(key) ? values.get(key) : null
+    },
+    setItem(key, value) {
+      values.set(key, String(value))
+    },
+    removeItem(key) {
+      values.delete(key)
+    },
+  }
+}
+
+/**
+ * Build the frame/rightbar shell the dock controller expects plus the globals
+ * it touches (document, window, MutationObserver, timers, rAF, storage).
+ */
+function createDockEnvironment(options = {}) {
+  const document = createFakeDocument()
+  const frame = createFakeElement('div')
+  const center = createFakeElement('div')
+  const column = createFakeElement('div')
+  frame.appendChild(center)
+  frame.appendChild(column)
+  frame.style.gridTemplateColumns = '280px minmax(0px, 1fr) minmax(0px, 630px)'
+  frame._rect.height = options.frameHeight ?? 900
+  center._rect.height = options.centerHeight ?? 700
+  column._rect.height = options.dockHeight ?? 500
+  column._rect.width = 630
+  document.nodes.rightbarCol = column
+
+  const prefs = options.prefs ?? { position: 'bottom', height: 420 }
+  const storage = createFakeStorage({
+    'dsh.sidebar-plus.v1': JSON.stringify(prefs),
+  })
+  const clock = createFakeClock()
+  const raf = createFakeRaf()
+  const MutationObserver = createFakeMutationObserver()
+  const window = createFakeWindow(options.innerHeight ?? 900)
+  const globals = {
+    document,
+    window,
+    MutationObserver,
+    localStorage: storage,
+    requestAnimationFrame: raf.requestAnimationFrame,
+    cancelAnimationFrame: raf.cancelAnimationFrame,
+    setInterval: clock.setInterval,
+    clearInterval: clock.clearInterval,
+  }
+  return { document, frame, center, column, storage, clock, raf, MutationObserver, window, globals }
+}
+
+/** Install globals for one test and always restore the previous values. */
+function withFakeGlobals(globals, callback) {
+  const previous = new Map()
+  for (const [name, value] of Object.entries(globals)) {
+    previous.set(name, { exists: name in globalThis, value: globalThis[name] })
+    globalThis[name] = value
+  }
+  try {
+    return callback()
+  } finally {
+    for (const [name, record] of previous) {
+      if (record.exists) globalThis[name] = record.value
+      else delete globalThis[name]
+    }
+  }
+}
+
+// == Dock controller DOM lifecycle =======================================
+
+describe('dock controller DOM lifecycle', () => {
+  it('boots the dock from persisted preferences and tears down cleanly', () => {
+    const env = createDockEnvironment({ prefs: { position: 'bottom', height: 420 } })
+
+    withFakeGlobals(env.globals, () => {
+      const ctx = createClientCtx()
+      assert.doesNotThrow(() => client.apply(ctx))
+
+      // The plugin stylesheet is inserted once.
+      assert.equal(env.document.head.children.length, 1)
+      const style = env.document.head.children[0]
+      assert.equal(style.getAttribute('data-plugin-css'), 'dsh-sidebar-plus/dock.css')
+      assert.equal(style.getAttribute('data-plugin'), 'dsh-sidebar-plus')
+      assert.equal(style.textContent, internals.DOCK_CSS)
+
+      // The frame carries the position attribute and the root CSS variables.
+      assert.equal(env.frame.getAttribute('data-dsh-dock-position'), 'bottom')
+      assert.equal(
+        env.frame.style.getPropertyValue('--dsh-dock-height'),
+        '420px',
+      )
+      assert.equal(
+        env.frame.style.getPropertyValue('--dsh-dock-sidebar-width'),
+        '280px',
+      )
+
+      // Conversation column padding marker and resize handle.
+      assert.equal(env.center.hasAttribute('data-dsh-dock-center-col'), true)
+      const handle = env.column.children.find((child) => child.hasAttribute('data-dsh-dock-handle'))
+      assert.ok(handle !== undefined)
+      assert.equal(handle.parentElement, env.column)
+      assert.equal(handle.getAttribute('role'), 'separator')
+      assert.equal(handle.getAttribute('aria-orientation'), 'horizontal')
+      assert.equal(handle.getAttribute('tabindex'), '0')
+      assert.equal(handle.getAttribute('aria-label'), 'Resize panel')
+
+      // Frame style changes are observed and the heartbeat is running.
+      assert.equal(env.MutationObserver.instances.length, 1)
+      assert.equal(env.MutationObserver.instances[0].observeCalls.length, 1)
+      assert.deepEqual(env.MutationObserver.instances[0].observeCalls[0].options, {
+        attributes: true,
+        attributeFilter: ['style'],
+      })
+      assert.equal(env.clock.intervals.size, 1)
+      assert.equal([...env.clock.intervals.values()][0].delay, 1000)
+
+      // A heartbeat re-entry is idempotent: no duplicate handle or observer.
+      assert.doesNotThrow(() => env.clock.tickAll())
+      assert.equal(env.column.children.length, 1)
+      assert.equal(env.MutationObserver.instances.length, 1)
+
+      // The More-tools callbacks drive the live dock controller.
+      const { definition } = ctx.slots.state.registrations[0]
+      const props = definition.inject()
+      assert.equal(props.getPosition(), 'bottom')
+      props.togglePosition()
+      assert.equal(props.getPosition(), 'right')
+      assert.equal(env.frame.hasAttribute('data-dsh-dock-position'), false)
+      props.togglePosition()
+      assert.equal(env.frame.getAttribute('data-dsh-dock-position'), 'bottom')
+      assert.equal(
+        JSON.parse(env.storage.getItem('dsh.sidebar-plus.v1')).position,
+        'bottom',
+      )
+
+      // Dispose removes every marker, the stylesheet and the listeners.
+      const dockEffect = findEffect(ctx, 'sidebar-plus: dock')
+      assert.ok(dockEffect !== undefined)
+      assert.doesNotThrow(() => ctx.effects.forEach((entry) => entry.cleanup?.()))
+
+      assert.equal(env.frame.hasAttribute('data-dsh-dock-position'), false)
+      assert.equal(env.frame.hasAttribute('data-dsh-dock-dragging'), false)
+      assert.equal(env.document.head.children.length, 0)
+      assert.equal(
+        env.frame.style.getPropertyValue('--dsh-dock-height'),
+        '',
+      )
+      assert.equal(
+        env.frame.style.getPropertyValue('--dsh-dock-sidebar-width'),
+        '',
+      )
+      assert.equal(env.center.hasAttribute('data-dsh-dock-center-col'), false)
+      assert.equal(env.column.children.length, 0)
+      assert.equal(handle.isConnected, false)
+      assert.equal(env.clock.intervals.size, 0)
+      assert.equal(env.MutationObserver.instances[0].disconnectCalls, 1)
+      assert.equal((env.window._listeners.get('resize') ?? []).length, 0)
+    })
+  })
+
+  it('resizes from the handle, persists the height and resets on double click', () => {
+    const env = createDockEnvironment({ prefs: { position: 'bottom', height: 420 } })
+
+    withFakeGlobals(env.globals, () => {
+      const ctx = createClientCtx()
+      client.apply(ctx)
+
+      const handle = env.column.children.find((child) => child.hasAttribute('data-dsh-dock-handle'))
+      assert.ok(handle !== undefined)
+      const preventDefault = () => {}
+
+      // A left-button pointerdown starts a drag from the current dock height.
+      handle.dispatch('pointerdown', { button: 0, pointerId: 1, clientY: 500, preventDefault })
+      assert.equal(env.frame.hasAttribute('data-dsh-dock-dragging'), true)
+
+      // Pointer moves are coalesced into one animation frame.
+      handle.dispatch('pointermove', { pointerId: 1, clientY: 400 })
+      assert.equal(env.raf.pending.size, 1)
+      env.raf.flush()
+      assert.equal(
+        env.frame.style.getPropertyValue('--dsh-dock-height'),
+        '600px',
+      )
+
+      // Lifting the pointer commits and persists the clamped height.
+      handle.dispatch('pointerup', { pointerId: 1 })
+      assert.equal(env.frame.hasAttribute('data-dsh-dock-dragging'), false)
+      assert.equal(JSON.parse(env.storage.getItem('dsh.sidebar-plus.v1')).height, 600)
+
+      // Keyboard resizing steps from the current column height.
+      handle.dispatch('keydown', { key: 'ArrowDown', preventDefault })
+      assert.equal(
+        env.frame.style.getPropertyValue('--dsh-dock-height'),
+        '484px',
+      )
+      assert.equal(JSON.parse(env.storage.getItem('dsh.sidebar-plus.v1')).height, 484)
+      handle.dispatch('keydown', { key: 'ArrowUp', shiftKey: true, preventDefault })
+      assert.equal(
+        env.frame.style.getPropertyValue('--dsh-dock-height'),
+        '564px',
+      )
+
+      // Double click restores the default ratio height.
+      handle.dispatch('dblclick', { preventDefault })
+      assert.equal(
+        env.frame.style.getPropertyValue('--dsh-dock-height'),
+        '378px',
+      )
+      assert.equal(JSON.parse(env.storage.getItem('dsh.sidebar-plus.v1')).height, 378)
+
+      // A non-primary button never starts a drag.
+      handle.dispatch('pointerdown', { button: 2, pointerId: 7, clientY: 300, preventDefault })
+      assert.equal(env.frame.hasAttribute('data-dsh-dock-dragging'), false)
+
+      const dockEffect = findEffect(ctx, 'sidebar-plus: dock')
+      assert.doesNotThrow(() => dockEffect.cleanup())
+      assert.equal(env.clock.intervals.size, 0)
+    })
+  })
+
+  it('tolerates a DOM without a frame, head or body', () => {
+    const documentElement = createFakeElement('html')
+    const clock = createFakeClock()
+    const document = {
+      head: null,
+      body: null,
+      documentElement,
+      createElement(tagName) {
+        return createFakeElement(tagName)
+      },
+      querySelector() {
+        return null
+      },
+      querySelectorAll() {
+        return []
+      },
+    }
+    const window = createFakeWindow(0)
+    const globals = {
+      document,
+      window,
+      localStorage: createFakeStorage(),
+      setInterval: clock.setInterval,
+      clearInterval: clock.clearInterval,
+      requestAnimationFrame: () => 0,
+      cancelAnimationFrame: () => {},
+    }
+
+    withFakeGlobals(globals, () => {
+      const ctx = createClientCtx()
+      assert.doesNotThrow(() => client.apply(ctx))
+      assert.equal(clock.intervals.size, 1)
+      assert.equal(documentElement.style.getPropertyValue('--dsh-dock-height'), '')
+
+      const dockEffect = findEffect(ctx, 'sidebar-plus: dock')
+      assert.ok(dockEffect !== undefined)
+      assert.doesNotThrow(() => dockEffect.cleanup())
+      assert.equal(clock.intervals.size, 0)
+    })
+  })
+
+  it('writes dock variables on the frame and skips width tracking on the right', () => {
+    const env = createDockEnvironment({ prefs: { position: 'right', height: 420 } })
+    let widthWrites = 0
+    const setProperty = env.frame.style.setProperty.bind(env.frame.style)
+    env.frame.style.setProperty = (name, value) => {
+      if (name === '--dsh-dock-sidebar-width') widthWrites += 1
+      setProperty(name, value)
+    }
+
+    withFakeGlobals(env.globals, () => {
+      const ctx = createClientCtx()
+      assert.doesNotThrow(() => client.apply(ctx))
+
+      // Frame-scoped variables keep :root out of every drag frame.
+      assert.equal(env.frame.hasAttribute('data-dsh-dock-position'), false)
+      assert.equal(env.frame.style.getPropertyValue('--dsh-dock-height'), '420px')
+      assert.equal(env.document.documentElement.style.getPropertyValue('--dsh-dock-height'), '')
+
+      // A first-party width drag updates the inline grid style; on the right the
+      // plugin must not publish a width variable (nothing reads it in that mode).
+      env.frame.style.gridTemplateColumns = '260px minmax(0px, 1fr) minmax(0px, 630px)'
+      env.MutationObserver.instances[0].callback()
+      env.raf.flush()
+      assert.equal(widthWrites, 0)
+      assert.equal(env.frame.style.getPropertyValue('--dsh-dock-sidebar-width'), '')
+      assert.equal(env.document.documentElement.style.getPropertyValue('--dsh-dock-sidebar-width'), '')
+    })
+  })
+
+  it('does not read layout on every pointermove while resizing the dock', () => {
+    const env = createDockEnvironment({ prefs: { position: 'bottom', height: 420 } })
+
+    withFakeGlobals(env.globals, () => {
+      const ctx = createClientCtx()
+      assert.doesNotThrow(() => client.apply(ctx))
+
+      const handle = env.column.children.find((child) => child.hasAttribute('data-dsh-dock-handle'))
+      assert.ok(handle !== undefined)
+
+      let columnReads = 0
+      const getRect = env.column.getBoundingClientRect.bind(env.column)
+      env.column.getBoundingClientRect = () => {
+        columnReads += 1
+        return getRect()
+      }
+
+      handle.dispatch('pointerdown', { button: 0, pointerId: 1, clientY: 500, preventDefault: () => {} })
+      const readsAfterDown = columnReads
+      assert.ok(readsAfterDown >= 1)
+
+      // Raw pointer moves only record the coordinate; clamping runs in the frame
+      // and uses the height captured at pointerdown, so no layout is forced here.
+      handle.dispatch('pointermove', { pointerId: 1, clientY: 480 })
+      handle.dispatch('pointermove', { pointerId: 1, clientY: 460 })
+      assert.equal(columnReads, readsAfterDown)
+      env.raf.flush()
+      assert.equal(columnReads, readsAfterDown)
+      // The fake column starts 500px tall; moving up 40px grows the dock to 540px.
+      assert.equal(env.frame.style.getPropertyValue('--dsh-dock-height'), '540px')
+
+      handle.dispatch('pointerup', { pointerId: 1 })
+      assert.equal(JSON.parse(env.storage.getItem('dsh.sidebar-plus.v1')).height, 540)
+    })
+  })
+
+  it('does not create the dock controller without a document', () => {
+    const ctx = createClientCtx()
+
+    assert.doesNotThrow(() => client.apply(ctx))
+
+    assert.deepEqual(ctx.effects.map((entry) => entry.label), ['sidebar-plus: copy'])
+  })
+})
+
