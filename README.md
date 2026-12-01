@@ -40,43 +40,71 @@ A DSH plugin that supplements two existing surfaces without adding a new sidebar
 
 ## Install
 
-### Current workspace install
+The plugin is a standard DSH bundle package (it declares `dsh.bundle.patch` and `dsh.client`).
+After installing it appears on the **Plugins** page, where the switch enables and disables it.
 
-The desktop profile installs the plugin as a **bundle**, and the Plugins page switch decides whether it is enabled:
+### Option 1 — install from the DSH UI (recommended)
 
-- dependency in `C:\Users\YANG\.dsh\profiles\desktop\package.json`:
-  `"dsh-workbench-plus": "link:D:/dshplugin"`
-- the switch adds/removes `"dsh-workbench-plus"` in `dsh.profile.bundles`. Profile management applies a toggle live: **verified in this workspace on 2026-11-05 — enabling took effect without a restart** (the client slot `sidebar-plus-dock` appeared immediately and the Host row mounted); disabling is likewise immediate.
-- after changing plugin **source**, quitting and reopening DSH completely is still recommended (`Ctrl+R` does not reload plugins).
+1. Put `dsh-workbench-plus-0.2.0.tgz` anywhere stable on the machine.
+2. Open DSH → **Plugins** in the left sidebar → **Add plugin**.
+3. Paste the **absolute path** of the tarball, or the absolute path of the unpacked directory, then click **Install**.
+4. Under **Installed**, make sure the **Workbench Plus** switch is **on**.
+5. Reload the page (`Ctrl+R`). If nothing changes, **quit DSH completely and reopen it**.
 
-The **Plugins page toggle is the only switch**: turning it off removes the bundle entry and unloads both halves.
+A `link:` install (pointing at an unpacked directory) has one extra benefit: later source edits only
+need a page reload instead of a repack.
 
-> The plugin is currently **enabled** in this workspace (2026-11-05 16:13, enabled through the plugin manager API, equivalent to the Plugins page switch). To disable it, use that switch; do not hand-edit `cordis.patch.yml`.
-
-> Do not also add a `workbench-plus` insert row to `cordis.patch.yml`. The bundle already inserts that loader row; a second insert made the Plugins page toggle ineffective. The current `cordis.patch.yml` contains only a note, no insert row.
-
-### Reinstall from the local path
+### Option 2 — command line
 
 ```powershell
-$pnpm = 'C:\Users\YANG\AppData\Local\Programs\DeepSeek Harness\resources\runtime\primary-runtime\dependencies\pnpm\bin\pnpm.mjs'
-node $pnpm add --dir 'C:\Users\YANG\.dsh\profiles\desktop' 'link:D:\dshplugin'
+# Replace <profile> with your profile name; the desktop app usually uses "desktop".
+dsh plugin --profile desktop add 'link:C:\where-you-unpacked\dsh-workbench-plus'
 ```
 
-Then add `dsh-workbench-plus` to `dsh.profile.bundles`, or use **Plugins → Add plugin → local directory** and enable it. The package declares `dsh.bundle.patch`, so it installs as a bundle.
+Then add `dsh-workbench-plus` to that profile's `dsh.profile.bundles`, or enable it on the Plugins
+page. Quit DSH completely before running the command.
 
-> Do not add a `workbench-plus` row to `cordis.patch.yml` as well. The bundle already inserts it; a duplicate makes the Plugins page toggle ineffective.
+### Option 3 — edit the profile by hand (only if the two options above fail)
+
+Edit `%USERPROFILE%\.dsh\profiles\<profile>\package.json`:
+
+```json
+{
+  "dependencies": {
+    "dsh-workbench-plus": "link:C:\\where-you-unpacked\\dsh-workbench-plus"
+  },
+  "dsh": {
+    "profile": {
+      "bundles": ["...", "dsh-workbench-plus"]
+    }
+  }
+}
+```
+
+Run `pnpm install` once in the profile directory, then restart DSH.
+
+> Do **not** also add a `workbench-plus` insert row to the profile's `cordis.patch.yml`. The bundle
+> already inserts that loader row; a duplicate makes the Plugins page toggle ineffective (turning the
+> switch off would leave the features running).
+
+### Migrating from dsh-sidebar-plus
+
+This plugin is a renamed `dsh-sidebar-plus` 0.1.0, and **the two must not be enabled at the same
+time** — both add terminal-menu entries and sidebar behavior, so features would appear twice. Disable
+or uninstall the old one first. The sidebar preference key changed from `dsh.sidebar-plus.v1` to
+`dsh.workbench-plus.v1`, so the dock position and height need to be set once more.
 
 ## Disable / uninstall
 
-- **Disable**: turn off **Sidebar Plus** on the **Plugins** page (equivalent to removing the bundle from `dsh.profile.bundles`).
-- **Uninstall**:
-  ```powershell
-  $pnpm = 'C:\Users\YANG\AppData\Local\Programs\DeepSeek Harness\resources\runtime\primary-runtime\dependencies\pnpm\bin\pnpm.mjs'
-  node $pnpm remove --dir 'C:\Users\YANG\.dsh\profiles\desktop' dsh-workbench-plus
-  ```
-  and remove `dsh-workbench-plus` from `dsh.profile.bundles`.
-
-Disabling restores `terminalController.shells` and removes the injected dock style, attributes, handle and CSS variables.
+- **Disable**: turn off **Workbench Plus** on the **Plugins** page (equivalent to removing the bundle from `dsh.profile.bundles`).
+- **Uninstall**: remove it on the Plugins page, or delete `dsh-workbench-plus` from both `dependencies`
+  and `dsh.profile.bundles`, then run `pnpm install` once and restart DSH.
+- After disabling or uninstalling:
+  - `terminalController.shells` is restored and the shell menu returns to DSH's stock contents;
+  - the dock `data-*` attributes, injected stylesheet, drag handle and CSS variables are removed and
+    the right sidebar returns to its original layout;
+  - the local-link capture listener is removed, so `file://` links go back to DSH's native (inert) behavior;
+  - the localStorage preference key may be kept or deleted by hand.
 
 ## Compatibility
 
@@ -107,7 +135,7 @@ Disabling restores `terminalController.shells` and removes the injected dock sty
 No build step; `lib/client.js` is a hand-written bundle in DSH's ModuleLoader format.
 
 ```powershell
-cd D:\dshplugin
+cd <插件目录>
 node --test test/shells.test.mjs test/client.test.mjs
 ```
 

@@ -62,47 +62,60 @@ DSH 工作台增强插件，提供三项互相独立、但都复用原有界面�
 
 ## 安装
 
-### 本工作区的安装状态
+插件是标准的 DSH bundle 包（声明了 `dsh.bundle.patch` 与 `dsh.client`），安装后出现在 **Plugins（插件管理）页**，由页面开关控制启停。
 
-当前桌面 profile 以 **bundle** 方式安装，启用/禁用由插件管理页开关控制：
+### 方式一：在 DSH 界面里装（推荐）
 
-- `C:\Users\YANG\.dsh\profiles\desktop\package.json` 的依赖里增加了：
-  `"dsh-workbench-plus": "link:D:/dshplugin"`
-- 开关会把 `"dsh-workbench-plus"` 加入/移出 `dsh.profile.bundles`。切换由 DSH 的 Profile 管理即时应用：**本工作区 2026-11-05 实测，启用后无需重启**，客户端 slot 立即出现 `sidebar-plus-dock`、Host 行即时挂载；停用同样即时生效。
-- 修改插件**源码**后仍建议完全退出并重新打开 DSH 以重新加载（`Ctrl+R` 不会重新加载插件）。
+1. 把 `dsh-workbench-plus-0.2.0.tgz` 放到本机任意固定目录。
+2. 打开 DSH → 左侧栏 **Plugins（插件）** → **Add plugin（添加插件）**。
+3. 粘贴 tarball 的**绝对路径**，或粘贴解压后目录的绝对路径，点 **Install**。
+4. 到 **已安装** 里确认「工作台增强 / Workbench Plus」的开关是**打开**状态。
+5. 刷新页面（`Ctrl+R`）。若没生效，**完全退出并重新打开 DSH**。
 
-这种方式下，**插件管理页的开关就是唯一开关**：关闭它会把 `dsh-workbench-plus` 从 bundle 列表移除，Host 与客户端半侧都会卸载。
+`link:` 方式安装（指向解压后的目录）还有一个好处：以后改源码只需刷新页面，不用重新打包。
 
-> 本工作区插件当前为**开启状态**（2026-11-05 16:13 由插件管理接口启用，等价于管理页开关）。若需关闭，请用插件管理页开关，不要手改 `cordis.patch.yml`。
-
-> 不要同时在 `cordis.patch.yml` 里再加 `workbench-plus` 的 insert 行。此前正是“bundle + 用户 patch 插入行”重复启用，才导致插件管理页关闭后功能仍存在。当前 `cordis.patch.yml` 已移除该 insert 行，只保留说明注释。
-
-### 从本地路径重新安装
-
-在 profile 目录执行：
+### 方式二：命令行
 
 ```powershell
-$pnpm = 'C:\Users\YANG\AppData\Local\Programs\DeepSeek Harness\resources\runtime\primary-runtime\dependencies\pnpm\bin\pnpm.mjs'
-node $pnpm add --dir 'C:\Users\YANG\.dsh\profiles\desktop' 'link:D:\dshplugin'
+# 把 <profile> 换成你的 profile 名，桌面版通常是 desktop
+dsh plugin --profile desktop add 'link:C:\你解压到的路径\dsh-workbench-plus'
 ```
 
-然后把 `dsh-workbench-plus` 加入 profile 的 `dsh.profile.bundles`；或在插件管理页“添加插件”里选择本地目录并启用。插件包声明了 `dsh.bundle.patch`，因此安装后会作为 bundle 出现在插件管理页。
+装完把 `dsh-workbench-plus` 加进该 profile 的 `dsh.profile.bundles`，或者直接在 Plugins 页启用。命令行执行前建议先**完全退出 DSH**。
 
-> **不要**额外把 `workbench-plus` 的 insert 行写进 `cordis.patch.yml`。bundle 方式已经会插入该行；再写一次会让插件管理页的开关失效。
+### 方式三：手工编辑 profile（前两种都不行时）
+
+编辑 `%USERPROFILE%\.dsh\profiles\<profile>\package.json`：
+
+```json
+{
+  "dependencies": {
+    "dsh-workbench-plus": "link:C:\\你解压到的路径\\dsh-workbench-plus"
+  },
+  "dsh": {
+    "profile": {
+      "bundles": ["...", "dsh-workbench-plus"]
+    }
+  }
+}
+```
+
+然后在 profile 目录执行一次 `pnpm install`，再重启 DSH。
+
+> **不要**额外把 `workbench-plus` 的 insert 行写进 profile 的 `cordis.patch.yml`。bundle 方式已经会插入该行；再写一次会让插件管理页的开关失效（关闭后功能仍在）。
+
+### 从 dsh-sidebar-plus 迁移
+
+本插件由 `dsh-sidebar-plus` 0.1.0 改名而来，**两者不能同时启用**（都会往终端菜单和侧栏加东西，行为会重复）。先禁用/卸载旧的，再装这个。侧栏偏好键从 `dsh.sidebar-plus.v1` 改为 `dsh.workbench-plus.v1`，停靠位置与高度需要重设一次。
 
 ## 禁用与卸载
 
-- **临时禁用**：在 **插件管理页** 关闭“工作台增强”开关即可（等价于从 `dsh.profile.bundles` 移除）。
-- **卸载**：
-  ```powershell
-  $pnpm = 'C:\Users\YANG\AppData\Local\Programs\DeepSeek Harness\resources\runtime\primary-runtime\dependencies\pnpm\bin\pnpm.mjs'
-  node $pnpm remove --dir 'C:\Users\YANG\.dsh\profiles\desktop' dsh-workbench-plus
-  ```
-  并从 `dsh.profile.bundles` 移除 `dsh-workbench-plus`。
+- **临时禁用**：在 **插件管理页** 关闭「工作台增强」开关即可（等价于从 `dsh.profile.bundles` 移除）。
+- **完全卸载**：在插件管理页移除，或从 `dependencies` 与 `dsh.profile.bundles` 里删掉 `dsh-workbench-plus`，再执行一次 `pnpm install` 并重启。
 - 禁用或卸载后：
   - `terminalController.shells` 恢复为原方法，Shell 菜单回到 DSH 默认内容；
   - 底部停靠的 `data-*` 属性、样式、拖拽手柄和 CSS 变量会被清理，右侧栏回到原布局；
-  - 本地链接的捕获阶段监听被移除，`file://` 链接回到 DSH 原生（点不动的）行为。
+  - 本地链接的捕获阶段监听被移除，`file://` 链接回到 DSH 原生（点不动的）行为；
   - localStorage 中的偏好键可以保留，也可以手动删除。
 
 ## 兼容性
@@ -142,7 +155,7 @@ node $pnpm add --dir 'C:\Users\YANG\.dsh\profiles\desktop' 'link:D:\dshplugin'
 无构建步骤；`lib/client.js` 是手写的 DSH ModuleLoader 约定的浏览器 bundle。
 
 ```powershell
-cd D:\dshplugin
+cd <插件目录>
 node --test test/shells.test.mjs test/client.test.mjs
 ```
 
