@@ -178,11 +178,39 @@ describe('local-file link opening', () => {
     }
     const target = {
       anchor,
+      getAttribute(name) {
+        return name === 'href' ? href : null
+      },
       closest(selector) {
         return selector === 'a[href]' ? anchor : null
       },
     }
     return target
+  }
+
+  /**
+   * Build a click target that both resolves the anchor and names a Session, so
+   * the pre-check runs. @param href - anchor destination. @param sessionId - owning Session.
+   */
+  function createAnchoredTargetInSession(href, sessionId = 'session-abc') {
+    const anchor = {
+      href,
+      getAttribute(name) {
+        return name === 'href' ? href : null
+      },
+    }
+    const sessionOwner = {
+      getAttribute(name) {
+        return name === 'data-conversation-session' ? sessionId : null
+      },
+    }
+    return {
+      closest(selector) {
+        if (selector === 'a[href]') return anchor
+        if (selector === '[data-conversation-session]') return sessionOwner
+        return null
+      },
+    }
   }
 
   it('claims a plain left click on a file: link and hands the path to the Host', async () => {
@@ -192,7 +220,7 @@ describe('local-file link opening', () => {
       document,
       getOpenPath: () => (path) => {
         opened.push(path)
-        return Promise.resolve(true)
+        return Promise.resolve({ ok: true })
       },
     })
     assert.equal(document.listeners.length, 1)
@@ -215,7 +243,7 @@ describe('local-file link opening', () => {
       document,
       getOpenPath: () => (path) => {
         opened.push(path)
-        return true
+        return { ok: true }
       },
     })
 
@@ -250,7 +278,7 @@ describe('local-file link opening', () => {
     const failures = []
     internals.installLocalLinkOpener({
       document,
-      getOpenPath: () => () => Promise.resolve(false),
+      getOpenPath: () => () => Promise.resolve({ ok: false, error: { code: 'gateway/internal' } }),
       onFailure: (path) => failures.push(path),
     })
 
@@ -258,6 +286,78 @@ describe('local-file link opening', () => {
     await new Promise((resolve) => setImmediate(resolve))
 
     assert.deepEqual(failures, ['D:\\a\\b.html'])
+  })
+
+  it('pre-checks a path and reports a definite miss without opening anything', async () => {
+    const document = createClickDocument()
+    const opened = []
+    const verified = []
+    internals.installLocalLinkOpener({
+      document,
+      // The Session must be discoverable for the pre-check to run at all.
+      getOpenPath: () => (path) => {
+        opened.push(path)
+        return { ok: true }
+      },
+      getVerifyPath: () => () => Promise.resolve({
+        ok: false,
+        error: { code: 'workspace-file/not-found' },
+      }),
+      onVerify: (path) => verified.push(path),
+    })
+
+    document.click(createAnchoredTargetInSession('file:///D:/nope/missing.txt'))
+    await new Promise((resolve) => setImmediate(resolve))
+
+    // This is the whole point: `explorer.exe` opens the Documents folder for a
+    // missing path, so the pre-check has to stop the call before it is made.
+    assert.deepEqual(verified, ['D:\\nope\\missing.txt'])
+    assert.deepEqual(opened, [])
+  })
+
+  it('falls through to the opener when the pre-check is inconclusive', async () => {
+    const document = createClickDocument()
+    const opened = []
+    const verified = []
+    internals.installLocalLinkOpener({
+      document,
+      getOpenPath: () => (path) => {
+        opened.push(path)
+        return { ok: true }
+      },
+      // A locked share or a permission gate is not this plugin's verdict to make.
+      getVerifyPath: () => () => Promise.resolve({ ok: false, error: { code: 'workspace-file/outside-workspace' } }),
+      onVerify: (path) => verified.push(path),
+    })
+
+    document.click(createAnchoredTargetInSession('file:///D:/share/x'))
+    await new Promise((resolve) => setImmediate(resolve))
+
+    assert.deepEqual(verified, [])
+    assert.deepEqual(opened, ['D:\\share\\x'])
+  })
+
+  it('opens without a pre-check when the link names no Session', async () => {
+    const document = createClickDocument()
+    const opened = []
+    let verifierAsked = 0
+    internals.installLocalLinkOpener({
+      document,
+      getOpenPath: () => (path) => {
+        opened.push(path)
+        return { ok: true }
+      },
+      getVerifyPath: () => {
+        verifierAsked += 1
+        return () => Promise.resolve({ ok: true })
+      },
+    })
+
+    document.click(createAnchorTarget('file:///D:/a/b.html'))
+    await new Promise((resolve) => setImmediate(resolve))
+
+    assert.equal(verifierAsked, 0)
+    assert.deepEqual(opened, ['D:\\a\\b.html'])
   })
 
   it('binds the Session Remote opener through a scoped injection', async () => {
@@ -282,8 +382,32 @@ describe('local-file link opening', () => {
     internals.installHostPathOpener(ctx, slot)
 
     assert.equal(typeof slot.current, 'function')
-    assert.equal(await slot.current('D:\\a\\b.html'), true)
+    // The opener now returns the whole RemoteResult so the caller can read the
+    // failure code, instead of collapsing it to a boolean.
+    assert.deepEqual(await slot.current('D:\\a\\b.html'), { ok: true })
     assert.deepEqual(calls, [{ path: 'D:\\a\\b.html' }])
+  })
+
+  it('turns a carrier rejection into a failure result instead of a bare rejection', async () => {
+    const slot = { current: null }
+    internals.installHostPathOpener(
+      {
+        inject: (names, callback) => callback({
+          remote: {
+            session: {
+              openWorkspacePath() {
+                throw new Error('carrier down')
+              },
+            },
+          },
+        }),
+      },
+      slot,
+    )
+
+    const result = await slot.current('D:\\a\\b.html')
+    assert.equal(result.ok, false)
+    assert.match(String(result.error?.message ?? result.error), /carrier down/u)
   })
 
   it('leaves the slot empty when the Session Remote lacks the opener', () => {
@@ -529,6 +653,45 @@ describe('local-file link right-click menu', () => {
     assert.equal(throwing.current, null)
   })
 
+  it('binds the workspace-files pre-check through a scoped injection', async () => {
+    const calls = []
+    const slot = { current: null }
+    internals.installPathVerifier(
+      {
+        inject(names, callback) {
+          assert.deepEqual(names, ['remote', 'remote.workspaceFiles'])
+          callback({
+            remote: {
+              workspaceFiles: {
+                stat(sessionId, path) {
+                  calls.push({ sessionId, path })
+                  return Promise.resolve({ ok: true, value: { absolutePath: path } })
+                },
+              },
+            },
+          })
+        },
+      },
+      slot,
+    )
+
+    assert.equal(typeof slot.current, 'function')
+    assert.deepEqual(await slot.current('session-abc', 'D:\\a\\b.html'), {
+      ok: true,
+      value: { absolutePath: 'D:\\a\\b.html' },
+    })
+    assert.deepEqual(calls, [{ sessionId: 'session-abc', path: 'D:\\a\\b.html' }])
+  })
+
+  it('leaves the verifier slot empty when the Remote is absent', () => {
+    const slot = { current: null }
+    internals.installPathVerifier(
+      { inject: (names, callback) => callback({ remote: { workspaceFiles: {} } }) },
+      slot,
+    )
+    assert.equal(slot.current, null)
+  })
+
   it('reads the #L anchor without inventing one', () => {
     assert.equal(internals.lineFromHref('file:///D:/a.md#L7'), 7)
     assert.equal(internals.lineFromHref('file:///D:/a.md#L7-L9'), 7)
@@ -542,6 +705,39 @@ describe('local-file link right-click menu', () => {
 describe('refused-open feedback', () => {
   /** Translator double that prefixes keys, so a real lookup is visible. */
   const t = (key) => `T:${key}`
+
+  it('names the reason from the Host failure code', () => {
+    assert.equal(internals.failureKeyOf({ code: 'workspace-file/not-found' }), 'linkOpenNotFound')
+    assert.equal(internals.failureKeyOf({ code: 'workspace-file/outside-workspace' }), 'linkOpenOutside')
+    assert.equal(internals.failureKeyOf({ code: 'gateway/bad-request' }), 'linkOpenNoAccess')
+    assert.equal(internals.failureKeyOf({ code: 'gateway/internal' }), 'linkOpenFailed')
+    // An unrecognised or absent code still gets a general message.
+    assert.equal(internals.failureKeyOf({ code: 'something/new' }), 'linkOpenFailed')
+    assert.equal(internals.failureKeyOf(undefined), 'linkOpenFailed')
+    assert.equal(internals.failureKeyOf(null), 'linkOpenFailed')
+    assert.equal(internals.failureKeyOf('not-an-object'), 'linkOpenFailed')
+  })
+
+  it('stays silent when the user cancelled', () => {
+    const notices = []
+    const slot = { current: { notify: (text) => notices.push(text) } }
+
+    internals.reportLinkFailure(slot, t, 'D:\\a.html', { code: 'gateway/cancelled' })
+
+    // Complaining about the user's own cancellation is noise.
+    assert.deepEqual(notices, [])
+  })
+
+  it('says the file is missing for a definite miss', () => {
+    const notices = []
+    const slot = { current: { notify: (text) => notices.push(text) } }
+
+    internals.reportLinkFailure(slot, t, 'D:\\nope\\x.txt', { code: 'workspace-file/not-found' })
+
+    assert.equal(notices.length, 1)
+    assert.match(notices[0], /T:linkOpenNotFound/u)
+    assert.match(notices[0], /D:\\nope\\x\.txt/u)
+  })
 
   it('announces a refused path through the menu toast, with the path in it', () => {
     const notices = []
@@ -607,8 +803,8 @@ describe('refused-open feedback', () => {
     assert.equal(notices[0], internals.en.linkOpenFailed)
   })
 
-  it('accepts a synchronous False opener result and a rejected promise alike', async () => {
-    // The click handler routes both shapes through onFailure; this pins the contract.
+  it('treats a synchronous refusal and a rejected promise alike', async () => {
+    // Both shapes settle to one verdict: only `ok: true` is a success.
     const document = {
       baseURI: 'https://127.0.0.1:14415/',
       listeners: [],
@@ -638,6 +834,7 @@ describe('refused-open feedback', () => {
       stopPropagation() {},
     }
     for (const l of document.listeners) if (l.type === 'click') l.fn(event)
+    await new Promise((resolve) => setImmediate(resolve))
 
     assert.deepEqual(failures, ['D:\\nope.txt'])
   })
@@ -921,13 +1118,15 @@ describe('terminal keepMounted supplement', () => {
 
     client.apply(ctx)
 
-    // Three scoped bindings now exist: the terminal tab registry, the Session
-    // Remote that opens local-file links, and DSH's context-menu service that
-    // supplies the right-click file menu. Each namespace is bound on its own so a
-    // missing one cannot wedge the whole fiber.
+    // Four scoped bindings now exist: the terminal tab registry, the Session
+    // Remote that opens local-file links, the workspace-files Remote that
+    // pre-checks them, and DSH's context-menu service that supplies the
+    // right-click file menu. Each namespace is bound on its own so a missing one
+    // cannot wedge the whole fiber.
     assert.deepEqual(ctx.injectedServices, [
       ['sidebarRightTabs'],
       ['remote', 'remote.session'],
+      ['remote', 'remote.workspaceFiles'],
       ['contextMenus'],
     ])
     assert.equal(tabs.state.getCalls >= 1, true)

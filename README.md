@@ -70,16 +70,26 @@ Reusing the shipped menu means future DSH additions, wording changes, icon chang
 | A link outside a conversation | Not claimed; the right click stays the browser's menu |
 | Pure Web deployment (no Host desktop) | Not claimed; DSH's stock behavior |
 
-**A refused open says so**: when the Host declines (no credentials on a share, a deleted file,
-an unreachable path), a notice appears carrying the refused path, for example:
+**A refused open says why**: the notice is chosen from the Host's own error code and carries the
+refused path:
 
-```
-The host could not open this path  \\172.16.60.83\dist\…\x86
-```
+| Situation | Notice | Does anything else open? |
+|---|---|---|
+| Missing file or directory | **File not found** `D:\nope\x.txt` | **No** (see below) |
+| Path outside the workspace | Path is outside the workspace | It is attempted |
+| Host has no access (share without credentials, …) | The host has no access to this path | It is attempted |
+| Any other Host failure | The host could not open this path | It is attempted |
+| You cancelled it yourself | Nothing at all | — |
 
-It travels through DSH's own menu service (`contextMenus.notify`), so it stays visible with the
-menu closed; when that service is unavailable the plugin falls back to the browser console rather
+The notice travels through DSH's own menu service (`contextMenus.notify`), so it stays visible with
+the menu closed; when that service is unavailable the plugin falls back to the browser console rather
 than swallowing the gesture.
+
+**Why a missing file needs its own pre-check**: the Host judges `explorer.exe` by exit code alone, and
+that process **opens the Documents folder instead of failing** when the path is gone. So a click
+stats the target first through `workspaceFiles`; a definite miss reports and **never calls the
+opener**, which is what keeps a broken link from opening an unrelated window. The pre-check runs only
+when the link can be tied to a Session; otherwise the opener's own verdict stands.
 
 > **Telling "the plugin is broken" from "the path is unreadable"**: greyed path rows in the
 > right-click menu, or that notice on a left click, both mean the Host's verification failed.
