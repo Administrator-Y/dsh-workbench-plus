@@ -5,3 +5,8 @@ node_modules/
 *.log
 Thumbs.db
 .DS_Store
+
+# 构建产物与本地分发（源码在 git 中，包可随时用 npm pack 重新生成）
+dist/
+*.tgz
+*.zip

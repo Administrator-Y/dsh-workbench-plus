@@ -1,15 +1,16 @@
 # dsh-workbench-plus 开发说明（供本目录内所有会话使用）
 
 本目录是 **DSH Desktop 插件 `dsh-workbench-plus`（工作台增强）** 的包根目录。
-它由 `dsh-sidebar-plus` 0.1.0 演化而来（改名 + 新增能力），通过 `link:` 安装进 `desktop` profile。修改前先读完本文件。
+它由 `dsh-sidebar-plus` 0.1.0 演化而来（改名 + 新增能力）。安装形态以 profile 里的依赖为准：当前发布流程产出 tgz 快照（`file:`），开发迭代可切成 `link:` 指向本目录。修改前先读完本文件。
 
 ## 能力边界
 
-三块互不依赖的能力，任何一块发现第一方契约缺失都必须 fail-open（保留 DSH 原生行为，不报错、不崩溃）：
+四块互不依赖的能力，任何一块发现第一方契约缺失都必须 fail-open（保留 DSH 原生行为，不报错、不崩溃）：
 
 1. **Shell 自动识别**：探测 PowerShell 7 / Git Bash / MSYS2 / Cygwin / Nushell / WSL，追加到「新建终端」菜单，保留 DSH 原有项与顺序。
 2. **右侧栏停靠**：只做「右侧 / 底部」两种停靠，底部只铺对话区底部、左侧栏保持整列高度。
 3. **本地链接打开**：Markdown 里的 `file:///…` 链接点一下就交给系统默认程序。
+4. **会话状态条**：侧栏底部按「待确认 / 未读 / 运行中 / 今日」汇总会话，有内容才显示、每个 chip 固定语义色，点开跨工作区列出命中行、点击直达；设置页在「设置 → 工作台增强」，含外观（4 样式 × 4 配色 × 3 圆角）。
 
 ## 目录结构
 
@@ -21,14 +22,14 @@
 | `lib/client.js` | Client 半 | **手写** `window.__ModuleLoader__` bundle，无构建步骤 |
 | `locale/` | 卡片文案 | zh/en JSON |
 | `cordis.patch.yml` | bundle patch | `id` 必须与 `package.json name`、client bundle `id` 三者一致 |
-| `test/` | `node:test` 单测 | 当前 55 条，必须保持全绿 |
+| `test/` | `node:test` 单测 | 当前 134 条，必须保持全绿 |
 | `docs/` | 设计与审计文档 | 索引见 `docs/README.md` |
 
 ## 常用命令
 
 ```powershell
-cd D:\dshplugin\1201\dsh-workbench-plus
-npm test          # node --test test/shells.test.mjs test/client.test.mjs（55 条）
+cd D:\dshplugin\dsh-workbench-plus
+npm test          # node --test test/shells.test.mjs test/client.test.mjs test/statusbar.test.mjs（134 条）
 npm run check     # node --check 三个 lib 文件
 ```
 
@@ -51,6 +52,43 @@ npm run check     # node --check 三个 lib 文件
 - **拿不到 Host opener 时不要 claim**：claim 了却没有后备动作，就会把「没反应」升级成「没反应，而且原生行为也被吞了」。
 - `remote.session` 是嵌套 Remote 命名空间，必须在**自己的 `ctx.inject(["remote", "remote.session"], …)`** 里绑定；直接读 `ctx.remote.session` 会抛 `cannot get property ... without inject`，且不要塞进插件级 `inject` 数组（会让整个 fiber 卡在 pending）。
 - 纯函数 `decodeLocalFilePath` / `isNativelyHandledScheme` 与 `installLocalLinkOpener` / `installHostPathOpener` 都挂在 `__internals` 上，测试直接覆盖。
+
+## 会话状态条（第四块能力）的实现要点
+
+**背景**：第一方侧栏给每个会话行画一个状态点（待确认 / 运行中 / 完成未读），但它只存在于**行内**。侧栏有十几个工作区目录，折叠起来以后状态完全不可见 —— `GroupNode` 只有 `sessionCount` 和 `expanded`，没有任何聚合字段，且折叠时 `sessions` 是空数组。这不是插件漏做，是第一方没有这个能力。
+
+**做法**：注册 `sidebar.footer.action`（**list** 型，可与 cost-meter / oh-my-claude 等共存），从插槽自带的标准 props 读三份快照，不新增任何 `ctx.inject`：
+
+```js
+props.useSessions(state => state)      // 会话列表、updatedAt、retainedBy
+props.useWorkspaces(state => state)    // 工作区分组、archivedSessionIds
+props.useSessionStatus(state => state) // Map<id, {running, pendingInteraction, completionUnread}>
+```
+
+**状态优先级（与第一方行内点完全一致，不允许自创）**：待确认 → 运行中（含子代理）→ 完成未读 → 有新活动 → 空闲。
+
+**「未读」是两个来源的并集**：`status.completionUnread === true`，**或** `updatedAt` 大于本地记录的 `lastSeen`。前者只管「跑完时你不在这个会话」，后台排队、子代理结算、其它窗口改动都只移动 `updatedAt` 而不置标志，所以要靠后者补。`lastSeen` 存 localStorage（`dsh.workbench-plus.seen.v1`，上限 400 条），**首次见到的会话只建基线**，否则新装当天会满屏未读。
+
+**醒目度**：**每个 chip 固定自己的语义色**（待确认橙 / 未读紫 / 运行中蓝），互不影响；计数是实心胶囊而不是灰色小字 —— 这正是原参考实现的问题（灰色数字被旁边的状态灯盖过）。0.4.x 曾用「整条跟随最强一档」的做法，已废弃：关掉某个开关后整条会变色，用户无法靠颜色记忆含义。`hideZero` 不是用户开关：计数为 0 的 chip 一律不渲染，全 0 时整条不渲染，避免在侧栏底部留一行永久噪音。
+
+**设置**：`settings.section` + `settings.section.icon`（都是 list 型）。开关存 `dsh.workbench-plus.v1` 的 `statusBar` 字段，与既有的 `position` / `height` 同一个对象；`normalizeStatusBar` 给缺失字段补默认值，所以旧存档升级不需要迁移。`today` 默认 **off**（批量计数，不催人）；`pulse` 默认 **on**，但 `prefers-reduced-motion` 下自动关闭。
+
+**关键约束**：
+
+- **不要给 `[data-slot="sidebar.footer.action"]` 写样式**：那是共享出口，会连带改动同插槽其他插件的条目（参考实现在这里用了 `!important`）。所有选择器必须以 `.wbp-` 开头。
+- 弹层用 `position: fixed`：侧栏容器会裁掉绝对定位的子元素。
+- 三个快照 hook 任一缺失就**整条不渲染**，不是渲染空壳。
+- 状态条注册放在自己的 `try/catch` 里，失败只 `console.warn`，不影响另外三块能力。
+
+**预览（测试数据）**：状态条「没有内容就整条隐藏」是设计行为，但也意味着新装看起来和装坏了一样。设置页的「用示例数据预览」开关把 `buildPreviewSnapshot()` 造的样例快照喂给同一条渲染路径，所以栏和弹层都能直接点开查看。要点：
+
+- 样例行 id 一律带 `PREVIEW_PREFIX`（`wbp-preview-`），`isPreviewId()` 判定后**不调用 `openSession`**，绝不把假 id 交给 Host。
+- 预览是**会话级状态，不落盘**：刷新即恢复真实数据，不进 `normalizeStatusBar` 的持久化字段。
+- 预览时机下即使三个 hook 都不存在也要能渲染（样例数据不需要宿主），这是唯一允许绕过 hook 检查的路径。
+- **真实数据永远优先**：一旦 `hasRealAttention()` 判定真实数据里出现待确认/未读/运行中，立即自动关掉预览（并回写开关），绝不把真实提醒遮在示例后面。`today` 不参与判定——它几乎总是非零，会让预览一开就退。
+- 设置页读取走 `getSettings()` **而不是 `props.settings`**：注册注入的是 reader 函数，直接读属性会让开关永远停在默认值（已修，见 0.4.1）。
+- **外观系统（0.5.0）**：四套样式（`solid` 白底细边 / `filled` 实心强调 / `dots` 极简圆点 / `gradient` 渐变柔光）× 四套配色（`default` / `cool` / `soft` / `strong`）× 三种圆角（`pill` / `small` / `square`），全部由 `data-style` / `data-palette` / `data-radius` / `data-solid` 四个属性驱动，改设置只换属性不重注册。**每个 chip 的颜色是固定的**（`--wbp-c` 由 `data-chip` 决定），不再有整条跟随最高优先级的 tone —— 那是 0.4.x 的行为，会导致"关掉某个开关后整条变色"，用户无法记忆颜色含义。配色变量（`--wbp-a` / `--wbp-u` / `--wbp-r` 及其 `-soft` 变体）定义在 `.wbp-bar` 上，`default` 配色就是基础规则本身，所以它没有 `data-palette="default"` 选择器（测试已按此断言）。新增样式/配色/圆角必须同步：`BAR_STYLES` / `BAR_PALETTES` / `BAR_RADII` 常量、`normalizeStatusBar` 的白名单、CSS 规则、以及 `PALETTE_SWATCHES` 的三色预览。
+- **不要用 `bg-layer-1/2/3` 或 `bg-base` 画控件底色**：浅色主题下这四个令牌**全部解析成纯白** `rgb(255,255,255)`，画在白色设置卡片上就是"开关消失"。关闭态的开关轨道用 `state-idle-primary`（浅色 `rgb(212,212,212)` / 深色深灰），计数胶囊用 `interactive-bg-active`，说明块用 `interactive-bg-hover`。只有弹层可以用 `bg-layer-1`，因为它同时有边框和阴影把边界画出来。这个坑真实发生过一次（0.4.1 的开关在浅色下完全不可见，用户以为功能没做），已有回归用例 `never paints a control with a background that equals the card in light mode` 守着。
 
 ## 兼容与边界
 

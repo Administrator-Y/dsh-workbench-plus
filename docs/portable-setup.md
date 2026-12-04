@@ -17,14 +17,14 @@
 
 - Windows + DSH Desktop（已验证 **0.2.2-rc.5**；`engines.dsh` 要求 `>=0.2.1-rc.1 <0.3.0-0`）
 - Node.js **>=22**（只用于 `npm test` / `npm run check`；插件 Host 半由 DSH 自带运行时执行）
-- 源码放在任意固定路径，路径避免特殊字符；本文以 `D:\dshplugin\1201\dsh-workbench-plus` 为例
+- 源码放在任意固定路径，路径避免特殊字符；本文以 `D:\dshplugin\dsh-workbench-plus` 为例
 
 ## 安装到新电脑的 DSH
 
 推荐直接用 `plugin_manager`（它会替你写 profile，不要手改）：
 
 ```
-plugin_manager  action: install_bundle  target: link:D:\dshplugin\1201\dsh-workbench-plus
+plugin_manager  action: install_bundle  target: link:D:\dshplugin\dsh-workbench-plus
 ```
 
 `link:` 安装的额外好处是：改 `lib/client.js` 只需刷新页面，不用重新打包安装。
@@ -34,7 +34,7 @@ plugin_manager  action: install_bundle  target: link:D:\dshplugin\1201\dsh-workb
 1. 打开 profile 清单 `%USERPROFILE%\.dsh\profiles\desktop\package.json`：
    - `dependencies` 增加（路径改成你的源码路径）：
      ```json
-     "dsh-workbench-plus": "link:D:\\dshplugin\\1201\\dsh-workbench-plus"
+     "dsh-workbench-plus": "link:D:\\dshplugin\\dsh-workbench-plus"
      ```
    - `dsh.profile.bundles` 数组增加 `"dsh-workbench-plus"`。
 2. **完全退出并重新打开 DSH**（或在 Plugins 页关闭再开启该插件）。
@@ -53,7 +53,7 @@ plugin_manager  action: install_bundle  target: link:D:\dshplugin\1201\dsh-workb
 ## 开发循环
 
 ```powershell
-cd D:\dshplugin\1201\dsh-workbench-plus
+cd D:\dshplugin\dsh-workbench-plus
 git log --oneline          # 基线 → 改名 → 链接功能，可随时回滚
 npm test                   # 55 条 node:test 用例
 npm run check              # 三个 lib 文件的语法检查

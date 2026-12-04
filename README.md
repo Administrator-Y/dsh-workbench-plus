@@ -1,10 +1,11 @@
 # Workbench Plus (dsh-workbench-plus)
 
-A DSH plugin that supplements three existing surfaces without adding a new sidebar:
+A DSH plugin that supplements four existing surfaces without adding a new sidebar:
 
 1. **Shell auto-detection** — adds installed shells that DSH does not list by default (PowerShell 7, Git Bash, WSL, Nushell) to the existing **New terminal** shell menu.
 2. **Bottom docking for the right sidebar** — the same right sidebar can dock at the bottom instead of the right edge. Its height is draggable and persists across reloads.
 3. **Local link opening** — a `file:///…` link in a transcript opens with the system default application on **left click**, and shows **DSH's own file menu** on **right click**.
+4. **Session status bar** — a footer summary of sessions that are **waiting on you**, **unread**, or **running**, coloured by the strongest one and expandable to a cross-workspace list. Its switches live in **Settings → Workbench Plus**.
 
 ## Features
 
@@ -102,6 +103,40 @@ when the link can be tied to a Session; otherwise the opener's own verdict stand
 - The right-click takeover depends on DSH's `contextMenus` service and the conversation's `[data-conversation-session]` attribute. When either is missing the plugin does **not** claim the gesture and the browser's own menu stays (fail-open).
 - **Bare UNC (`\\server\share\...`) does not go through this plugin**: DSH renders it as a file/directory button, whose left click is the sidebar preview and whose right click already carries the native menu. To open a share directly in Explorer, use the `file://server/share/...` form.
 
+### Session status bar
+
+**The problem**: DSH draws one status dot per session row, but only **inside the row**. Once you have a dozen workspaces and the folders are folded, finding out who is waiting for you means opening them one by one.
+
+**What this adds**: a summary at the sidebar foot (above the settings button). It is not a new list — it reads three first-party snapshots and nothing else.
+
+| Where | What you see |
+|---|---|
+| Sidebar foot | `Waiting N` / `Unread N` / `Running N` / `Today N`; only non-zero chips render |
+| Whole bar colour | The strongest tone present: waiting (amber) > unread (violet) > running (blue) |
+| Click any chip | A workspace-grouped list opens above; clicking a row opens that session |
+| Collapsed rail | One icon plus the combined count |
+| All counters zero | **Nothing renders**; the foot stays exactly as stock |
+
+**How the four states are decided** (identical to the stock row dots):
+
+- **Waiting** — approvals, plan reviews, questions: a session has stopped for you
+- **Running** — executing now, subagents included
+- **Unread** — finished while you were away (`completionUnread`), or activity newer than your last visit
+- **Today** — updated since local midnight (a bulk count, off by default)
+
+Switches live in **Settings → Workbench Plus**: the four dimensions, a master switch, the pulse animation, and the **appearance**:
+
+- **Style**: outlined / solid lead / minimal dots / gradient glow
+- **Colours**: default / cool / muted / high contrast
+- **Corners**: pill / soft / square
+- **Solid emphasis**: applies to the solid lead and gradient styles
+
+Appearance changes apply immediately and every animation respects `prefers-reduced-motion`. The defaults are the first three on, “Today” off, and a gentle pulse while something waits (disabled automatically under `prefers-reduced-motion`).
+
+**It hides when there is nothing to show — how do I check it works?** That is deliberate: with every counter at zero the whole bar stays out of the way. The cost is that a fresh install looks identical to a broken one, so Settings offers **“Preview with sample data”**: flipping it on swaps in five sample sessions (2 waiting, 2 unread, 1 running, across two workspaces) and leaves the popover fully clickable so the grouping and relative times can be judged. **The moment a real session starts waiting, finishing or running, the preview turns itself off**, so it can never hide real work. The preview is session-only — a reload restores real data, and sample rows are never handed to DSH to open.
+
+**Limits**: the bar only reads status — it never rewrites DSH's read markers, and the “newer than your last visit” half of unread uses a plugin-local timestamp. Archived sessions, blank drafts, and subagent sessions are excluded, matching what the list would actually open. If any of the three snapshot hooks is missing the whole bar disappears (fail-open) rather than leaving an empty shell.
+
 ## Install
 
 The plugin is a standard DSH bundle package (it declares `dsh.bundle.patch` and `dsh.client`).
@@ -109,7 +144,7 @@ After installing it appears on the **Plugins** page, where the switch enables an
 
 ### Option 1 — install from the DSH UI (recommended)
 
-1. Put `dsh-workbench-plus-0.3.0.tgz` anywhere stable on the machine.
+1. Put `dsh-workbench-plus-0.5.0.tgz` anywhere stable on the machine.
 2. Open DSH → **Plugins** in the left sidebar → **Add plugin**.
 3. Paste the **absolute path** of the tarball, or the absolute path of the unpacked directory, then click **Install**.
 4. Under **Installed**, make sure the **Workbench Plus** switch is **on**.
@@ -200,7 +235,7 @@ No build step; `lib/client.js` is a hand-written bundle in DSH's ModuleLoader fo
 
 ```powershell
 cd <插件目录>
-node --test test/shells.test.mjs test/client.test.mjs
+node --test test/shells.test.mjs test/client.test.mjs test/statusbar.test.mjs
 ```
 
 Read-only discovery smoke check (does not launch a shell):
