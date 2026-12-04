@@ -1,13 +1,13 @@
 {
   "name": "dsh-workbench-plus",
-  "version": "0.3.2",
+  "version": "0.5.2",
   "private": true,
-  "description": "DSH 工作台增强：自动识别本机可用 Shell 并补充到“新建终端”菜单，让右侧栏可停靠到下方，并让 file:// 等本地链接左键用系统默认程序打开、右键弹出 DSH 原生文件菜单。",
+  "description": "DSH 工作台增强：自动识别本机可用 Shell 并补充到“新建终端”菜单，让右侧栏可停靠到下方，让 file:// 等本地链接左键用系统默认程序打开、右键弹出 DSH 原生文件菜单，并在侧栏底部汇总待确认 / 未读 / 运行中的会话。",
   "license": "MIT",
   "type": "module",
   "main": "./lib/index.js",
   "scripts": {
-    "test": "node --test test/shells.test.mjs test/client.test.mjs",
+    "test": "node --test test/shells.test.mjs test/client.test.mjs test/statusbar.test.mjs",
     "check": "node --check lib/client.js && node --check lib/index.js && node --check lib/shells.js"
   },
   "exports": {
@@ -49,5 +49,16 @@
       "platform": "web",
       "immediately": true
     }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/YOUR_GITHUB_USER/dsh-workbench-plus.git"
+  },
+  "bugs": {
+    "url": "https://github.com/YOUR_GITHUB_USER/dsh-workbench-plus/issues"
+  },
+  "homepage": "https://github.com/YOUR_GITHUB_USER/dsh-workbench-plus#readme",
+  "author": {
+    "name": "YOUR_NAME"
   }
 }
