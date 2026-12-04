@@ -52,13 +52,13 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/YOUR_GITHUB_USER/dsh-workbench-plus.git"
+    "url": "git+https://github.com/Administrator-Y/dsh-workbench-plus.git"
   },
   "bugs": {
-    "url": "https://github.com/YOUR_GITHUB_USER/dsh-workbench-plus/issues"
+    "url": "https://github.com/Administrator-Y/dsh-workbench-plus/issues"
   },
-  "homepage": "https://github.com/YOUR_GITHUB_USER/dsh-workbench-plus#readme",
+  "homepage": "https://github.com/Administrator-Y/dsh-workbench-plus#readme",
   "author": {
-    "name": "YOUR_NAME"
+    "name": "Administrator-Y"
   }
 }

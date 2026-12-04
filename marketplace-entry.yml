@@ -1,5 +1,5 @@
-url: https://github.com/YOUR_GITHUB_USER/dsh-workbench-plus
-name: YOUR_GITHUB_USER/dsh-workbench-plus
+url: https://github.com/Administrator-Y/dsh-workbench-plus
+name: Administrator-Y/dsh-workbench-plus
 category: ui
 description:
   en: 'Workbench additions for DSH Desktop: a footer bar counting waiting, unread and running sessions across folded workspaces, system-default opening for local file:// links, extra detected shells in the New terminal menu, and a right sidebar that docks to the bottom.'
