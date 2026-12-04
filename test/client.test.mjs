@@ -34,6 +34,25 @@ const client = definition.factory((name) => {
 })
 const internals = client.__internals
 
+/** Effect labels the plugin always registers, whatever the host provides. */
+const BASE_EFFECT_LABELS = [
+  'workbench-plus: copy',
+  'workbench-plus: status bar',
+  'workbench-plus: settings section',
+  'workbench-plus: settings icon',
+]
+
+/**
+ * Effect labels registered when a document exists.
+ *
+ * The stylesheet sits here rather than inside the dock controller: the bar
+ * needs its rules even when docking never starts.
+ */
+const DOCUMENT_EFFECT_LABELS = [
+  ...BASE_EFFECT_LABELS.slice(0, 4),
+  'workbench-plus: styles',
+]
+
 describe('pure layout helpers', () => {
   it('parses the left sidebar track from the frame inline columns', () => {
     assert.equal(internals.parseSidebarTrack('280px minmax(400px, 1fr) minmax(0px, 630px)'), 280)
@@ -52,18 +71,22 @@ describe('pure layout helpers', () => {
   })
 
   it('normalizes stored preferences and tolerates bad values', () => {
+    const bar = { enabled: true, awaiting: true, unread: true, running: true, today: false, pulse: true, style: 'filled', palette: 'default', radius: 'pill', solid: true }
     assert.deepEqual(internals.normalizePrefs({ position: 'bottom', height: '420' }), {
       position: 'bottom',
       height: 420,
+      statusBar: bar,
     })
     assert.deepEqual(internals.normalizePrefs({ position: 'other', height: -1 }), {
       position: 'right',
       height: null,
+      statusBar: bar,
     })
-    assert.deepEqual(internals.normalizePrefs(null), { position: 'right', height: null })
+    assert.deepEqual(internals.normalizePrefs(null), { position: 'right', height: null, statusBar: bar })
   })
 
   it('reads and writes preferences without throwing on storage failure', () => {
+    const bar = { enabled: true, awaiting: true, unread: true, running: true, today: false, pulse: true, style: 'filled', palette: 'default', radius: 'pill', solid: true }
     const map = new Map()
     const storage = {
       getItem(key) {
@@ -73,9 +96,9 @@ describe('pure layout helpers', () => {
         map.set(key, value)
       },
     }
-    assert.deepEqual(internals.readPrefs(storage), { position: 'right', height: null })
+    assert.deepEqual(internals.readPrefs(storage), { position: 'right', height: null, statusBar: bar })
     internals.writePrefs(storage, { position: 'bottom', height: 400 })
-    assert.deepEqual(internals.readPrefs(storage), { position: 'bottom', height: 400 })
+    assert.deepEqual(internals.readPrefs(storage), { position: 'bottom', height: 400, statusBar: bar })
 
     const throwing = {
       getItem() {
@@ -85,9 +108,9 @@ describe('pure layout helpers', () => {
         throw new Error('no storage')
       },
     }
-    assert.deepEqual(internals.readPrefs(throwing), { position: 'right', height: null })
+    assert.deepEqual(internals.readPrefs(throwing), { position: 'right', height: null, statusBar: bar })
     assert.doesNotThrow(() => internals.writePrefs(throwing, { position: 'bottom', height: 400 }))
-    assert.deepEqual(internals.readPrefs(null), { position: 'right', height: null })
+    assert.deepEqual(internals.readPrefs(null), { position: 'right', height: null, statusBar: bar })
   })
 })
 
@@ -928,7 +951,7 @@ describe('More tools row', () => {
 
 describe('plugin wiring', () => {
   it('registers the locale dictionary and the guide action slot without a DOM', () => {
-    const calls = { effects: [], locale: null, bound: null, slot: null, registered: null }
+    const calls = { effects: [], locale: null, bound: null, slots: [], registered: [] }
     const ctx = {
       locale: {
         register(namespace, dictionaries) {
@@ -942,12 +965,12 @@ describe('plugin wiring', () => {
       },
       slots: {
         inject(name, factory) {
-          calls.slot = name
+          calls.slots.push(name)
           factory()
           return () => {}
         },
         register(definitionValue, component) {
-          calls.registered = { definition: definitionValue, component }
+          calls.registered.push({ definition: definitionValue, component })
           return () => {}
         },
       },
@@ -961,15 +984,22 @@ describe('plugin wiring', () => {
     assert.equal(calls.locale.namespace, 'workbenchPlus')
     assert.deepEqual(Object.keys(calls.locale.dictionaries.zh), Object.keys(calls.locale.dictionaries.en))
     assert.equal(calls.bound, 'workbenchPlus')
-    assert.equal(calls.slot, 'sidebar.right.tab.guide.actions')
-    assert.equal(calls.registered.definition.name, 'sidebar.right.tab.guide.actions')
-    assert.equal(calls.registered.definition.id, 'workbench-plus-dock')
-    assert.equal(calls.registered.definition.locale, 'workbenchPlus')
-    const injected = calls.registered.definition.inject()
+    assert.deepEqual(calls.slots, [
+      'sidebar.footer.action',
+      'settings.section',
+      'settings.section.icon',
+      'sidebar.right.tab.guide.actions',
+    ])
+    const registered = calls.registered.find(
+      (entry) => entry.definition.name === 'sidebar.right.tab.guide.actions',
+    )
+    assert.equal(registered.definition.id, 'workbench-plus-dock')
+    assert.equal(registered.definition.locale, 'workbenchPlus')
+    const injected = registered.definition.inject()
     assert.equal(typeof injected.getPosition, 'function')
     assert.equal(typeof injected.togglePosition, 'function')
     assert.equal(typeof injected.resetHeight, 'function')
-    assert.equal(calls.effects.length, 1)
+    assert.deepEqual(calls.effects.map((entry) => entry.label), BASE_EFFECT_LABELS)
     assert.equal(typeof calls.effects[0].cleanup, 'function')
   })
 })
@@ -1230,7 +1260,7 @@ describe('terminal keepMounted fail-open', () => {
     assert.doesNotThrow(() => client.apply(ctx))
 
     assert.equal(scope.effectCleanups.length, 0)
-    assert.deepEqual(ctx.effects.map((entry) => entry.label), ['workbench-plus: copy'])
+    assert.deepEqual(ctx.effects.map((entry) => entry.label), BASE_EFFECT_LABELS)
   })
 
   it('does nothing when sidebarRightTabs resolves to null', () => {
@@ -1240,7 +1270,7 @@ describe('terminal keepMounted fail-open', () => {
     assert.doesNotThrow(() => client.apply(ctx))
 
     assert.equal(scope.effectCleanups.length, 0)
-    assert.deepEqual(ctx.effects.map((entry) => entry.label), ['workbench-plus: copy'])
+    assert.deepEqual(ctx.effects.map((entry) => entry.label), BASE_EFFECT_LABELS)
   })
 
   it('survives ctx.inject throwing', () => {
@@ -1291,9 +1321,15 @@ describe('guide action slot contract', () => {
 
     client.apply(ctx)
 
-    assert.deepEqual(ctx.slots.state.injected, ['sidebar.right.tab.guide.actions'])
-    assert.equal(ctx.slots.state.registrations.length, 1)
-    const { definition, component } = ctx.slots.state.registrations[0]
+    assert.deepEqual(ctx.slots.state.injected, [
+      'sidebar.footer.action',
+      'settings.section',
+      'settings.section.icon',
+      'sidebar.right.tab.guide.actions',
+    ])
+    const { definition, component } = ctx.slots.state.registrations.find(
+      (entry) => entry.definition.name === 'sidebar.right.tab.guide.actions',
+    )
     assert.equal(definition.name, 'sidebar.right.tab.guide.actions')
     assert.equal(definition.id, 'workbench-plus-dock')
     assert.equal(definition.order, 30)
@@ -1320,7 +1356,9 @@ describe('guide action slot contract', () => {
       const ctx = createClientCtx()
       client.apply(ctx)
 
-      const props = ctx.slots.state.registrations[0].definition.inject()
+      const props = ctx.slots.state.registrations.find(
+        (entry) => entry.definition.name === 'sidebar.right.tab.guide.actions',
+      ).definition.inject()
       props.togglePosition()
       assert.equal(JSON.parse(storage.getItem('dsh.workbench-plus.v1')).position, 'bottom')
       props.togglePosition()
@@ -1351,10 +1389,20 @@ describe('guide action slot contract', () => {
       console.warn = originalWarn
     }
 
-    assert.deepEqual(slotInjections, ['sidebar.right.tab.guide.actions'])
-    assert.equal(warnings.length, 1)
-    assert.match(String(warnings[0][0]), /dock menu registration failed/u)
-    assert.deepEqual(ctx.effects.map((entry) => entry.label), ['workbench-plus: copy'])
+    assert.deepEqual(slotInjections, [
+      'sidebar.footer.action',
+      'settings.section',
+      'settings.section.icon',
+      'sidebar.right.tab.guide.actions',
+    ])
+    // A host that does not declare a slot never calls `inject`, so a rejection
+    // here is a real failure and each seat reports its own case.
+    assert.equal(warnings.length, 4)
+    assert.match(String(warnings[0][0]), /status bar registration failed/u)
+    assert.match(String(warnings[1][0]), /settings section registration failed/u)
+    assert.match(String(warnings[2][0]), /settings icon registration failed/u)
+    assert.match(String(warnings[3][0]), /dock menu registration failed/u)
+    assert.deepEqual(ctx.effects.map((entry) => entry.label), BASE_EFFECT_LABELS)
     assert.equal(typeof ctx.effects[0].cleanup, 'function')
   })
 })
@@ -1683,7 +1731,7 @@ describe('dock controller DOM lifecycle', () => {
       const style = env.document.head.children[0]
       assert.equal(style.getAttribute('data-plugin-css'), 'dsh-workbench-plus/dock.css')
       assert.equal(style.getAttribute('data-plugin'), 'dsh-workbench-plus')
-      assert.equal(style.textContent, internals.DOCK_CSS)
+      assert.equal(style.textContent, `${internals.DOCK_CSS}\n${internals.BAR_CSS}`)
 
       // The frame carries the position attribute and the root CSS variables.
       assert.equal(env.frame.getAttribute('data-dsh-dock-position'), 'bottom')
@@ -1722,7 +1770,9 @@ describe('dock controller DOM lifecycle', () => {
       assert.equal(env.MutationObserver.instances.length, 1)
 
       // The More-tools callbacks drive the live dock controller.
-      const { definition } = ctx.slots.state.registrations[0]
+      const { definition } = ctx.slots.state.registrations.find(
+        (entry) => entry.definition.name === 'sidebar.right.tab.guide.actions',
+      )
       const props = definition.inject()
       assert.equal(props.getPosition(), 'bottom')
       props.togglePosition()
@@ -1931,7 +1981,60 @@ describe('dock controller DOM lifecycle', () => {
 
     assert.doesNotThrow(() => client.apply(ctx))
 
-    assert.deepEqual(ctx.effects.map((entry) => entry.label), ['workbench-plus: copy'])
+    assert.deepEqual(ctx.effects.map((entry) => entry.label), BASE_EFFECT_LABELS)
+  })
+
+  it('installs the stylesheet even when docking never starts', () => {
+    // Regression: the sheet used to be installed from inside the dock
+    // controller, so a document without `window` (docking skipped) left the bar
+    // rendering with no rules at all. The bar must not depend on docking.
+    const document = createFakeDocument()
+    const clock = createFakeClock()
+    // The module sets a global `window` at import time; the dock gate is
+    // `document && window`, so window has to go away for docking to be skipped.
+    const savedWindow = globalThis.window
+    withFakeGlobals({ document, setInterval: clock.setInterval, clearInterval: clock.clearInterval }, () => {
+      delete globalThis.window
+      try {
+        const ctx = createClientCtx()
+        assert.doesNotThrow(() => client.apply(ctx))
+
+        const styleTags = document.head.children.filter(
+          (child) => child.getAttribute('data-plugin-css') === 'dsh-workbench-plus/dock.css',
+        )
+        assert.equal(styleTags.length, 1, 'the plugin stylesheet must be present')
+        // It carries the bar rules, not just the dock rules.
+        assert.match(styleTags[0].textContent, /\.wbp-bar \{/u)
+        assert.match(styleTags[0].textContent, /data-style="filled"/u)
+        // Docking was skipped, so no dock effect was registered…
+        assert.equal(ctx.effects.some((entry) => entry.label === 'workbench-plus: dock'), false)
+        // …but the styles effect was.
+        assert.equal(ctx.effects.some((entry) => entry.label === 'workbench-plus: styles'), true)
+        runCleanups(ctx.effects)
+      } finally {
+        globalThis.window = savedWindow
+      }
+    })
+  })
+
+  it('removes its stylesheet on unload without touching docking', () => {
+    const document = createFakeDocument()
+    const clock = createFakeClock()
+    withFakeGlobals({ document, setInterval: clock.setInterval, clearInterval: clock.clearInterval }, () => {
+      const ctx = createClientCtx()
+      client.apply(ctx)
+
+      const styleEffect = ctx.effects.find((entry) => entry.label === 'workbench-plus: styles')
+      assert.ok(styleEffect !== undefined, 'styles effect missing')
+      assert.equal(typeof styleEffect.cleanup, 'function')
+
+      styleEffect.cleanup()
+      const remaining = document.head.children.filter(
+        (child) => child.getAttribute('data-plugin-css') === 'dsh-workbench-plus/dock.css',
+      )
+      assert.equal(remaining.length, 0, 'unload must remove the stylesheet')
+      runCleanups(ctx.effects)
+    })
   })
 })
 
