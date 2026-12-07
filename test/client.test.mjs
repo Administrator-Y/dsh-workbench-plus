@@ -2038,3 +2038,88 @@ describe('dock controller DOM lifecycle', () => {
   })
 })
 
+// == Sidebar preview routing ==============================================
+
+describe('sidebar preview routing', () => {
+  it('reads the extension, ignoring directories and dotted names', () => {
+    assert.equal(internals.extensionOf('D:\\a\\b.MD'), '.md')
+    assert.equal(internals.extensionOf('/home/x/notes.TXT'), '.txt')
+    assert.equal(internals.extensionOf('D:\\a\\.gitignore'), '', 'a leading dot is a name, not an extension')
+    assert.equal(internals.extensionOf('D:\\a\\noext'), '')
+    assert.equal(internals.extensionOf(''), '')
+    assert.equal(internals.extensionOf(undefined), '')
+  })
+
+  it('routes previewable formats to the sidebar', () => {
+    for (const path of ['a.md', 'a.markdown', 'a.txt', 'a.json', 'a.yaml', 'a.ts', 'a.py', 'a.html', 'a.png', 'a.pdf']) {
+      assert.equal(internals.shouldPreviewInSidebar('D:\\w\\' + path, true), true, path + ' should preview')
+    }
+  })
+
+  it('keeps formats the preview cannot render on the OS', () => {
+    for (const path of ['a.docx', 'a.xlsx', 'a.pptx', 'a.zip', 'a.exe', 'a.msi', 'a.mp4']) {
+      assert.equal(internals.shouldPreviewInSidebar('D:\\w\\' + path, true), false, path + ' should go to the OS')
+    }
+  })
+
+  it('sends unknown extensions to the OS rather than to an empty viewer', () => {
+    // Fail-open in the direction that keeps the click meaningful: an unknown
+    // format would otherwise open a tab that renders nothing.
+    assert.equal(internals.shouldPreviewInSidebar('D:\\w\\a.unknownext', true), false)
+    assert.equal(internals.shouldPreviewInSidebar('D:\\w\\noextension', true), false)
+  })
+
+  it('never previews when the service did not resolve', () => {
+    assert.equal(internals.shouldPreviewInSidebar('D:\\w\\a.md', false), false)
+    assert.equal(internals.shouldPreviewInSidebar('D:\\w\\a.md', undefined), true, 'undefined means "unknown", not "absent"')
+  })
+
+  it('builds the session-scoped resource address', () => {
+    assert.equal(
+      internals.fileResourceAddress('s1', 'D:\\w\\a.md'),
+      'dsh-resource://file/session/s1/D:/w/a.md',
+    )
+    // A name with a space and a hash must survive the round trip.
+    assert.equal(
+      internals.fileResourceAddress('s1', 'D:\\w\\a b#c.md'),
+      'dsh-resource://file/session/s1/D:/w/a%20b%23c.md',
+    )
+  })
+
+  it('refuses to build an address without a session or a path', () => {
+    assert.equal(internals.fileResourceAddress(null, 'D:\\a.md'), null)
+    assert.equal(internals.fileResourceAddress('', 'D:\\a.md'), null)
+    assert.equal(internals.fileResourceAddress('s1', ''), null)
+    assert.equal(internals.fileResourceAddress('s1', undefined), null)
+  })
+
+  it('reports failure when no sidebar service is available', () => {
+    const slot = { current: null }
+    internals.installSidebarPreviewOpener({ get() { return undefined } }, slot)
+    assert.equal(slot.current, null, 'no service means no preview opener')
+  })
+
+  it('returns false so the caller falls back to the OS when openResource throws', () => {
+    // openResource is synchronous and throws when no tab type claims the
+    // address or the column is unmounted; that must hand the click to the OS.
+    const slot = { current: null }
+    internals.installSidebarPreviewOpener({
+      get(name) {
+        assert.equal(name, 'sidebarRight')
+        return { openResource() { throw new Error('no registered tab type') } }
+      },
+    }, slot)
+    assert.equal(typeof slot.current, 'function')
+    assert.equal(slot.current('s1', 'D:\\a.md'), false)
+  })
+
+  it('returns true when the sidebar accepts the resource', () => {
+    const seen = []
+    const slot = { current: null }
+    internals.installSidebarPreviewOpener({
+      get() { return { openResource(address) { seen.push(address) } } },
+    }, slot)
+    assert.equal(slot.current('s1', 'D:\\w\\a.md'), true)
+    assert.deepEqual(seen, ['dsh-resource://file/session/s1/D:/w/a.md'])
+  })
+})

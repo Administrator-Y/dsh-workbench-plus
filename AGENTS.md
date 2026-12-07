@@ -9,7 +9,7 @@
 
 1. **Shell 自动识别**：探测 PowerShell 7 / Git Bash / MSYS2 / Cygwin / Nushell / WSL，追加到「新建终端」菜单，保留 DSH 原有项与顺序。
 2. **右侧栏停靠**：只做「右侧 / 底部」两种停靠，底部只铺对话区底部、左侧栏保持整列高度。
-3. **本地链接打开**：Markdown 里的 `file:///…` 链接点一下就交给系统默认程序。
+3. **本地链接打开**：Markdown 里的 `file:///…` 链接点一下就打开——侧栏能渲染的格式（md/txt/代码/图片/pdf）走**侧栏预览**，其余交给系统默认程序；右键弹出 DSH 原生文件菜单。
 4. **会话状态条**：侧栏底部按「待确认 / 未读 / 运行中 / 今日」汇总会话，有内容才显示、每个 chip 固定语义色，点开跨工作区列出命中行、点击直达；设置页在「设置 → 工作台增强」，含外观（4 样式 × 4 配色 × 3 圆角）。
 
 ## 目录结构
@@ -22,14 +22,14 @@
 | `lib/client.js` | Client 半 | **手写** `window.__ModuleLoader__` bundle，无构建步骤 |
 | `locale/` | 卡片文案 | zh/en JSON |
 | `cordis.patch.yml` | bundle patch | `id` 必须与 `package.json name`、client bundle `id` 三者一致 |
-| `test/` | `node:test` 单测 | 当前 134 条，必须保持全绿 |
+| `test/` | `node:test` 单测 | 当前 158 条，必须保持全绿 |
 | `docs/` | 设计与审计文档 | 索引见 `docs/README.md` |
 
 ## 常用命令
 
 ```powershell
 cd D:\dshplugin\dsh-workbench-plus
-npm test          # node --test test/shells.test.mjs test/client.test.mjs test/statusbar.test.mjs（134 条）
+npm test          # node --test test/shells.test.mjs test/client.test.mjs test/statusbar.test.mjs（158 条）
 npm run check     # node --check 三个 lib 文件
 ```
 
@@ -89,6 +89,19 @@ props.useSessionStatus(state => state) // Map<id, {running, pendingInteraction, 
 - 设置页读取走 `getSettings()` **而不是 `props.settings`**：注册注入的是 reader 函数，直接读属性会让开关永远停在默认值（已修，见 0.4.1）。
 - **外观系统（0.5.0）**：四套样式（`solid` 白底细边 / `filled` 实心强调 / `dots` 极简圆点 / `gradient` 渐变柔光）× 四套配色（`default` / `cool` / `soft` / `strong`）× 三种圆角（`pill` / `small` / `square`），全部由 `data-style` / `data-palette` / `data-radius` / `data-solid` 四个属性驱动，改设置只换属性不重注册。**每个 chip 的颜色是固定的**（`--wbp-c` 由 `data-chip` 决定），不再有整条跟随最高优先级的 tone —— 那是 0.4.x 的行为，会导致"关掉某个开关后整条变色"，用户无法记忆颜色含义。配色变量（`--wbp-a` / `--wbp-u` / `--wbp-r` 及其 `-soft` 变体）定义在 `.wbp-bar` 上，`default` 配色就是基础规则本身，所以它没有 `data-palette="default"` 选择器（测试已按此断言）。新增样式/配色/圆角必须同步：`BAR_STYLES` / `BAR_PALETTES` / `BAR_RADII` 常量、`normalizeStatusBar` 的白名单、CSS 规则、以及 `PALETTE_SWATCHES` 的三色预览。
 - **不要用 `bg-layer-1/2/3` 或 `bg-base` 画控件底色**：浅色主题下这四个令牌**全部解析成纯白** `rgb(255,255,255)`，画在白色设置卡片上就是"开关消失"。关闭态的开关轨道用 `state-idle-primary`（浅色 `rgb(212,212,212)` / 深色深灰），计数胶囊用 `interactive-bg-active`，说明块用 `interactive-bg-hover`。只有弹层可以用 `bg-layer-1`，因为它同时有边框和阴影把边界画出来。这个坑真实发生过一次（0.4.1 的开关在浅色下完全不可见，用户以为功能没做），已有回归用例 `never paints a control with a background that equals the card in light mode` 守着。
+
+## 预览分级（第三块能力的补充）
+
+**背景**：第一方对**裸路径**（`D:\a\b.md`）有 `fileMentions` 机制，左键走**侧栏预览**；但 `file:///` 协议链接不在其中，被本插件接管后一律送到 OS。结果是同一个 .md 文件，写成裸路径能预览、写成 file:// 就交给记事本 —— 不一致。
+
+**做法**：`file:` 点击先判断能否侧栏预览，能则用第一方 `sidebarRight.openResource`，不能才走 `session.openWorkspacePath`。
+
+- 判断**只看扩展名**，不嗅探内容。读文件看 `<frameset>` 会给每次点击加一个往返，而预览渲染不了时侧栏自己会显示错误，比在这里猜好。
+- `shouldPreviewInSidebar(path, previewAvailable)`：`previewAvailable === false` 时一律不预览；未知扩展名走 OS（fail-open 到旧行为），因为渲染不了的预览等于点击失效。
+- `SYSTEM_ONLY_EXTENSIONS` 优先于白名单：`.docx/.xlsx/.pptx`（第一方 documentpreview 渲染不了，会开空标签）、压缩包与安装包、音视频播放器。
+- **回退策略**：`openResource` 是同步 void，内部 `require()` 在「无 tab 类型认领该地址」或「侧栏未挂载」时**抛错**。插件捕获后返回 false，调用方接着走 OS —— 所以预览失败不会让点击变成没反应。
+- 地址格式 `dsh-resource://file/session/<sessionId>/<path>`：段级编码，冒号保留给盘符，`#`/`?`/空格可往返。没有 sessionId 时不预览（该地址需要 Session 语境）。
+- `sidebarRight` 用 `ctx.get` 拿，**不进插件级 inject**（嵌套命名空间塞进 inject 会让 fiber 卡 pending，见上文铁律 2）。
 
 ## 兼容与边界
 
