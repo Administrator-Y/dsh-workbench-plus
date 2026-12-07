@@ -4,7 +4,7 @@ A DSH plugin that supplements four existing surfaces without adding a new sideba
 
 1. **Shell auto-detection** — adds installed shells that DSH does not list by default (PowerShell 7, Git Bash, WSL, Nushell) to the existing **New terminal** shell menu.
 2. **Bottom docking for the right sidebar** — the same right sidebar can dock at the bottom instead of the right edge. Its height is draggable and persists across reloads.
-3. **Local link opening** — a `file:///…` link in a transcript opens with the system default application on **left click**, and shows **DSH's own file menu** on **right click**.
+3. **Local link opening** — a `file:///…` link in a transcript opens on **left click**: formats the sidebar can render (markdown, text, code, images, pdf) open in the **sidebar preview**, everything else goes to the system default application. **Right click** shows **DSH's own file menu**.
 4. **Session status bar** — a footer summary of sessions that are **waiting on you**, **unread**, or **running**, coloured by the strongest one and expandable to a cross-workspace list. Its switches live in **Settings → Workbench Plus**.
 
 ## Features
