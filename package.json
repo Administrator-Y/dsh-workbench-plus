@@ -15,7 +15,8 @@
     "./client": "./lib/client.js",
     "./package.json": "./package.json",
     "./cordis.patch.yml": "./cordis.patch.yml",
-    "./locale/*.json": "./locale/*.json"
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
   },
   "files": [
     "lib/index.js",
@@ -26,7 +27,8 @@
     "docs/*.md",
     "LICENSE",
     "README.md",
-    "README.zh.md"
+    "README.zh.md",
+    "icon.svg"
   ],
   "keywords": [
     "dsh",
@@ -60,5 +62,6 @@
   "homepage": "https://github.com/Administrator-Y/dsh-workbench-plus#readme",
   "author": {
     "name": "Administrator-Y"
-  }
+  },
+  "icon": "./icon.svg"
 }

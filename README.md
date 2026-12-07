@@ -1,5 +1,7 @@
 # Workbench Plus (dsh-workbench-plus)
 
+**English** · [简体中文](README.zh.md)
+
 A DSH plugin that supplements four existing surfaces without adding a new sidebar:
 
 1. **Shell auto-detection** — adds installed shells that DSH does not list by default (PowerShell 7, Git Bash, WSL, Nushell) to the existing **New terminal** shell menu.

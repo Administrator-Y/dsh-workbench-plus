@@ -1,5 +1,7 @@
 # 工作台增强（dsh-workbench-plus）
 
+[English](README.md) · **简体中文**
+
 DSH 工作台增强插件，提供四项互相独立、但都复用原有界面的能力：
 
 1. **终端自动识别**：在现有“新建终端”的 Shell 菜单里补充本机已安装、但 DSH 默认没有列出的 Shell（PowerShell 7、Git Bash、WSL、Nushell 等），不新增侧栏、不新增菜单入口。

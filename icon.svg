@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none">
+  <defs>
+    <linearGradient id="wbp-panel" x1="8" y1="5" x2="28" y2="31" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#5B9BF8"/>
+      <stop offset="1" stop-color="#3B6FE0"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Panel column: the sidebar this plugin augments. -->
+  <rect x="7" y="5" width="22" height="26" rx="4.4" stroke="url(#wbp-panel)" stroke-width="2.1"/>
+
+  <!-- Its header stripe. -->
+  <path d="M7.6 11.2H28.4" stroke="url(#wbp-panel)" stroke-width="2" stroke-linecap="round"/>
+
+  <!-- Two rows: the session list the column carries. -->
+  <path d="M11.8 16H24" stroke="url(#wbp-panel)" stroke-width="2" stroke-linecap="round" opacity="0.8"/>
+  <path d="M11.8 20H17.4" stroke="url(#wbp-panel)" stroke-width="2" stroke-linecap="round" opacity="0.55"/>
+
+  <!-- The docked strip filling the panel's foot, with one waiting pip. -->
+  <path d="M9.2 24.2H26.8A1.9 1.9 0 0 1 28.7 26.1V27.2A1.9 1.9 0 0 1 26.8 29.1H9.2A1.9 1.9 0 0 1 7.3 27.2V26.1A1.9 1.9 0 0 1 9.2 24.2Z" fill="url(#wbp-panel)"/>
+  <circle cx="12.6" cy="26.65" r="1.15" fill="#F59E0B"/>
+</svg>
