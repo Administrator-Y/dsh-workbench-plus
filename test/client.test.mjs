@@ -2147,6 +2147,45 @@ describe('sidebar preview routing', () => {
     assert.match(notices2[0], /no registered tab type/u)
   })
 
+
+  it('passes a line anchor as navigation, not as part of the address', () => {
+    // A '#L12' fragment addresses a position inside the file, so the address
+    // stays identical and the line rides on the options object. The plain-text
+    // and code viewers honour it; the markdown viewer ignores it because
+    // formatted output has no source line to scroll to.
+    const calls = []
+    const slot = { current: null }
+    internals.installSidebarPreviewOpener({
+      get() { return { openResource(address, options) { calls.push({ address, options }) } } },
+    }, slot)
+
+    assert.equal(slot.current('s1', 'D:\\a.md', 12), true)
+    assert.deepEqual(calls[0], {
+      address: 'dsh-resource://file/session/s1/D:/a.md',
+      options: { params: { line: 12 } },
+    })
+
+    // Without an anchor the address is the same and no options are sent, so the
+    // one file stays one tab.
+    assert.equal(slot.current('s1', 'D:\\a.md'), true)
+    assert.deepEqual(calls[1], {
+      address: 'dsh-resource://file/session/s1/D:/a.md',
+      options: undefined,
+    })
+  })
+
+  it('ignores a malformed line anchor instead of sending it', () => {
+    const calls = []
+    const slot = { current: null }
+    internals.installSidebarPreviewOpener({
+      get() { return { openResource(address, options) { calls.push(options) } } },
+    }, slot)
+    for (const bad of [0, -1, 1.5, Number.NaN, '12', null, undefined]) {
+      slot.current('s1', 'D:\\a.md', bad)
+    }
+    assert.deepEqual(calls, [undefined, undefined, undefined, undefined, undefined, undefined, undefined])
+  })
+
   it('returns true when the sidebar accepts the resource', () => {
     const seen = []
     const slot = { current: null }
