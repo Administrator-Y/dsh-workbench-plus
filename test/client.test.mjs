@@ -2093,10 +2093,20 @@ describe('sidebar preview routing', () => {
     assert.equal(internals.fileResourceAddress('s1', undefined), null)
   })
 
-  it('reports failure when no sidebar service is available', () => {
+  it('resolves the service at click time, because it may not exist at apply time', () => {
+    // sidebarRight is provided by a package loaded as a ui-chat dependency, so
+    // it can appear after this plugin's apply. The opener must therefore look it
+    // up per click rather than freezing a null captured during setup.
     const slot = { current: null }
-    internals.installSidebarPreviewOpener({ get() { return undefined } }, slot)
-    assert.equal(slot.current, null, 'no service means no preview opener')
+    let provided = null
+    internals.installSidebarPreviewOpener({ get() { return provided } }, slot)
+    assert.equal(typeof slot.current, 'function', 'the opener stays bound')
+    assert.equal(slot.current('s1', 'D:\\a.md'), false, 'no service yet means the OS takes it')
+
+    const seen = []
+    provided = { openResource(address) { seen.push(address) } }
+    assert.equal(slot.current('s1', 'D:\\a.md'), true, 'a service that arrives later is used')
+    assert.deepEqual(seen, ['dsh-resource://file/session/s1/D:/a.md'])
   })
 
   it('returns false so the caller falls back to the OS when openResource throws', () => {
@@ -2111,6 +2121,30 @@ describe('sidebar preview routing', () => {
     }, slot)
     assert.equal(typeof slot.current, 'function')
     assert.equal(slot.current('s1', 'D:\\a.md'), false)
+  })
+
+
+  it('explains a refusal through the menu toast instead of failing silently', () => {
+    // The user has no console: without this the click looks like "still opens
+    // Notepad" whatever the reason was.
+    const notices = []
+    const menusSlot = { current: { notify(message) { notices.push(message) } } }
+    const slot = { current: null }
+    internals.installSidebarPreviewOpener({ get() { return null } }, slot, menusSlot)
+    assert.equal(slot.current('s1', 'D:\\a.md'), false)
+    assert.equal(notices.length, 1)
+    assert.match(notices[0], /sidebarRight/u)
+
+    // A service that throws is reported too, not swallowed.
+    const notices2 = []
+    const menusSlot2 = { current: { notify(message) { notices2.push(message) } } }
+    const slot2 = { current: null }
+    internals.installSidebarPreviewOpener({
+      get() { return { openResource() { throw new Error('no registered tab type claims it') } } },
+    }, slot2, menusSlot2)
+    assert.equal(slot2.current('s1', 'D:\\a.md'), false)
+    assert.equal(notices2.length, 1)
+    assert.match(notices2[0], /no registered tab type/u)
   })
 
   it('returns true when the sidebar accepts the resource', () => {
