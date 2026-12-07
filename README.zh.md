@@ -143,9 +143,27 @@ DSH 工作台增强插件，提供四项互相独立、但都复用原有界面�
 
 插件是标准的 DSH bundle 包（声明了 `dsh.bundle.patch` 与 `dsh.client`），安装后出现在 **Plugins（插件管理）页**，由页面开关控制启停。
 
-### 方式一：在 DSH 界面里装（推荐）
+### 方式一：从 npm 装（最简单）
 
-1. 把 `dsh-workbench-plus-0.5.0.tgz` 放到本机任意固定目录。
+插件已发布到 npm，官网页面：<https://www.npmjs.com/package/dsh-workbench-plus>
+
+在 DSH 的 **Plugins → Add plugin** 里填包名即可：
+
+```
+dsh-workbench-plus
+```
+
+或命令行：
+
+```powershell
+dsh plugin --profile desktop add dsh-workbench-plus
+```
+
+这条路径**不需要本机装 git**，也不经过 GitHub。
+
+### 方式二：在 DSH 界面里装本地 tarball
+
+1. 从 [Releases](https://github.com/Administrator-Y/dsh-workbench-plus/releases) 下载 `dsh-workbench-plus-0.6.3.tgz`，放到本机任意固定目录。
 2. 打开 DSH → 左侧栏 **Plugins（插件）** → **Add plugin（添加插件）**。
 3. 粘贴 tarball 的**绝对路径**，或粘贴解压后目录的绝对路径，点 **Install**。
 4. 到 **已安装** 里确认「工作台增强 / Workbench Plus」的开关是**打开**状态。
@@ -153,16 +171,15 @@ DSH 工作台增强插件，提供四项互相独立、但都复用原有界面�
 
 `link:` 方式安装（指向解压后的目录）还有一个好处：以后改源码只需刷新页面，不用重新打包。
 
-### 方式二：命令行
+### 方式三：从 GitHub 装
 
 ```powershell
-# 把 <profile> 换成你的 profile 名，桌面版通常是 desktop
-dsh plugin --profile desktop add 'link:C:\你解压到的路径\dsh-workbench-plus'
+dsh plugin --profile desktop add github:Administrator-Y/dsh-workbench-plus
 ```
 
-装完把 `dsh-workbench-plus` 加进该 profile 的 `dsh.profile.bundles`，或者直接在 Plugins 页启用。命令行执行前建议先**完全退出 DSH**。
+这条路径依赖本机已安装 git（DSH 用 `git ls-remote` 解析仓库），且安装的是仓库当时的快照。需要 git 时优先用**方式一**。
 
-### 方式三：手工编辑 profile（前两种都不行时）
+### 方式四：手工编辑 profile（前三种都不行时）
 
 编辑 `%USERPROFILE%\.dsh\profiles\<profile>\package.json`：
 

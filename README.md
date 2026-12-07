@@ -144,9 +144,27 @@ Appearance changes apply immediately and every animation respects `prefers-reduc
 The plugin is a standard DSH bundle package (it declares `dsh.bundle.patch` and `dsh.client`).
 After installing it appears on the **Plugins** page, where the switch enables and disables it.
 
-### Option 1 — install from the DSH UI (recommended)
+### Option 1 — install from npm (easiest)
 
-1. Put `dsh-workbench-plus-0.5.0.tgz` anywhere stable on the machine.
+The plugin is published on npm: <https://www.npmjs.com/package/dsh-workbench-plus>
+
+In DSH, open **Plugins → Add plugin** and enter the package name:
+
+```
+dsh-workbench-plus
+```
+
+Or from a terminal:
+
+```powershell
+dsh plugin --profile desktop add dsh-workbench-plus
+```
+
+This route needs **no git** on the machine and does not touch GitHub.
+
+### Option 2 — install a local tarball from the DSH UI
+
+1. Download `dsh-workbench-plus-0.6.3.tgz` from [Releases](https://github.com/Administrator-Y/dsh-workbench-plus/releases) to anywhere stable on the machine.
 2. Open DSH → **Plugins** in the left sidebar → **Add plugin**.
 3. Paste the **absolute path** of the tarball, or the absolute path of the unpacked directory, then click **Install**.
 4. Under **Installed**, make sure the **Workbench Plus** switch is **on**.
@@ -155,17 +173,16 @@ After installing it appears on the **Plugins** page, where the switch enables an
 A `link:` install (pointing at an unpacked directory) has one extra benefit: later source edits only
 need a page reload instead of a repack.
 
-### Option 2 — command line
+### Option 3 — install from GitHub
 
 ```powershell
-# Replace <profile> with your profile name; the desktop app usually uses "desktop".
-dsh plugin --profile desktop add 'link:C:\where-you-unpacked\dsh-workbench-plus'
+dsh plugin --profile desktop add github:Administrator-Y/dsh-workbench-plus
 ```
 
-Then add `dsh-workbench-plus` to that profile's `dsh.profile.bundles`, or enable it on the Plugins
-page. Quit DSH completely before running the command.
+This route requires git installed and on PATH, since DSH resolves the repository with
+`git ls-remote`, and it installs a snapshot of the repository. When git is a problem, use Option 1.
 
-### Option 3 — edit the profile by hand (only if the two options above fail)
+### Option 4 — edit the profile by hand (only if the options above fail)
 
 Edit `%USERPROFILE%\.dsh\profiles\<profile>\package.json`:
 
