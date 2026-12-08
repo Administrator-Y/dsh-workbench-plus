@@ -28,7 +28,8 @@
     "LICENSE",
     "README.md",
     "README.zh.md",
-    "icon.svg"
+    "icon.svg",
+    "CHANGELOG.md"
   ],
   "keywords": [
     "dsh",
