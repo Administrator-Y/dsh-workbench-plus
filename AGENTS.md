@@ -22,14 +22,14 @@
 | `lib/client.js` | Client 半 | **手写** `window.__ModuleLoader__` bundle，无构建步骤 |
 | `locale/` | 卡片文案 | zh/en JSON |
 | `cordis.patch.yml` | bundle patch | `id` 必须与 `package.json name`、client bundle `id` 三者一致 |
-| `test/` | `node:test` 单测 | 当前 161 条，必须保持全绿 |
+| `test/` | `node:test` 单测 | 当前 172 条，必须保持全绿 |
 | `docs/` | 设计与审计文档 | 索引见 `docs/README.md` |
 
 ## 常用命令
 
 ```powershell
 cd D:\dshplugin\dsh-workbench-plus
-npm test          # node --test test/shells.test.mjs test/client.test.mjs test/statusbar.test.mjs（161 条）
+npm test          # node --test test/shells.test.mjs test/client.test.mjs test/statusbar.test.mjs test/skill.test.mjs（172 条）
 npm run check     # node --check 三个 lib 文件
 ```
 
@@ -102,6 +102,46 @@ props.useSessionStatus(state => state) // Map<id, {running, pendingInteraction, 
 - **回退策略**：`openResource` 是同步 void，内部 `require()` 在「无 tab 类型认领该地址」或「侧栏未挂载」时**抛错**。插件捕获后返回 false，调用方接着走 OS —— 所以预览失败不会让点击变成没反应。
 - 地址格式 `dsh-resource://file/session/<sessionId>/<path>`：段级编码，冒号保留给盘符，`#`/`?`/空格可往返。没有 sessionId 时不预览（该地址需要 Session 语境）。
 - `sidebarRight` 用 `ctx.get` 拿，**不进插件级 inject**（嵌套命名空间塞进 inject 会让 fiber 卡 pending，见上文铁律 2）。
+
+## 注册 skill（Host 半）
+
+插件可以往 `ctx.skills` 注册 provider，让模型知道本插件的输出约定。我们的 `local-file-links` 就是这么来的：渲染器只把 `[名](file:///…)` 变成可点击链接，模型不知道这件事，所以需要一条 skill 告诉它。
+
+**铁律：服务走 `ctx.inject`，不要放插件级 `inject`。**
+
+```js
+export const inject = []                    // ✅ 保持空
+
+function installSkillRegistration(ctx, log) {
+  ctx.inject(['skills'], (scope) => {        // ✅ 运行时注入
+    const skills = scope.get('skills')
+    if (!skills) return
+    registerLocalFileLinkSkill({ skills }, log)
+  })
+}
+```
+
+```js
+export const inject = ['skills']            // ❌ 整个插件会卡死
+```
+
+插件级 `inject` 是**硬性前置条件**：服务必须在 `apply()` 之前就绪，否则 fiber 停在 pending，**`apply` 一次都不会被调用**。表现是插件在 Plugins 页显示「运行中」，但所有功能都不生效，**且没有任何日志**。
+
+这个坑真实发生过：0.7.1 声明了 `inject: ['skills']`，结果 skill 没注册、Shell 探测也没跑、连诊断文件都写不出来。排查浪费了 4 个版本——因为一直在猜「服务名对不对」「作用域对不对」，而真正的问题是 **`apply` 根本没执行**。
+
+**排查顺序**（按这个顺序，不要跳）：
+1. `apply` 执行了吗？——在 `apply` 开头写一个文件，看它出不出现
+2. 写文件的代码能在 ESM 里跑吗？——`require` 不存在，用 `import { writeFile } from 'node:fs/promises'`
+3. 服务拿到了吗？——在 `ctx.inject` 回调里打日志
+4. 注册返回的 provider 被接受了吗？——`list()` 的长度
+
+注册逻辑本身可以用一个假 registry 离线验证（`test/skill.test.mjs` 就是这么测的），不需要启动 DSH。
+
+**其他约束**：
+- 名字必须匹配 `/^[a-z0-9]+(?:-[a-z0-9]+)*$/`
+- `invocation: { modelInvocable: true, userInvocable: false }`——模型自己加载，不给用户命令入口
+- `get()` 返回的对象必须含 `name` / `description` / `invocation` / `source` / `provider` / `content`
+- skill 正文放在 `skills/` 下，**`package.json` 的 `files` 必须列 `skills`**，否则打包后读不到
 
 ## 兼容与边界
 
