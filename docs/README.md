@@ -2,7 +2,8 @@
 
 | 文档 | 内容 |
 |---|---|
-| [release.md](release.md) | **发布与更新流程**：改代码→测试→升版本→发 npm 的完整步骤、截图与图标怎么换、市场条目何时需要重提 PR、两个有时效的风险（npm token 2027/01 失效、DSH 升 0.3）。 |
+| [publishing-playbook.md](publishing-playbook.md) | **插件发布手册（通用）**：从零把任意 DSH 插件发布到 GitHub → npm → 插件市场。含安装契约的三处 id 一致性、必备文件、npm 2FA 与 staged publishing 两个政策坑、市场 PR 的正确提交方式、两个索引的区别、Client 半开发的三个硬性约束、发布前检查清单，以及这次真实踩过的九个坑。**开发新插件时先读这份。** |
+| [release.md](release.md) | **本插件的发布与更新流程**：改代码→测试→升版本→发 npm 的完整步骤、截图与图标怎么换、市场条目何时需要重提 PR、两个有时效的风险（npm token 2027/01 失效、DSH 升 0.3）。 |
 | [marketplace-submission.md](marketplace-submission.md) | **市场提交记录**：已收录（PR #21560，2026-12-07 合并）、入库条件、实际提交步骤、七个踩过的坑、`plugins.json` 与 `index.json` 的区别、为什么是一个包而不是四个。 |
 | [compat-dsh-0.2.2-rc.1.md](compat-dsh-0.2.2-rc.1.md) | 第一方接口兼容性审计：8 项契约、DOM 属性、service、locale 与最小修复建议。基线为 0.2.2-rc.1，2026-11-18 已在 0.2.2-rc.3 上复核通过。 |
 | [upstream-terminal-first-paint.md](upstream-terminal-first-paint.md) | 「新建终端」首屏延迟的上游 issue 草案：实测数据、假设 H1–H5、埋点建议与修复方案。 |
