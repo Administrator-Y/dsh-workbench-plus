@@ -8,6 +8,7 @@
  * about staying harmless when the registry or the body file is missing.
  */
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test, describe } from 'node:test'
 import { readFile } from 'node:fs/promises'
 
@@ -27,11 +28,18 @@ function recordingLog() {
 /** A skills registry stand-in that keeps the provider the plugin registered. */
 function fakeSkills() {
   const providers = []
+  const controls = []
   return {
     providers,
+    controls,
     registerProvider(create) {
-      const provider = create({})
+      const control = {
+        invalidations: 0,
+        invalidate() { control.invalidations += 1 },
+      }
+      const provider = create(control)
       providers.push(provider)
+      controls.push(control)
       return () => {}
     },
   }
@@ -76,8 +84,11 @@ describe('local-file link skill', () => {
     const listed = skills.providers[0].list()
     return listed.then(([entry]) => {
       assert.match(entry.description, /clickable/iu)
+      // The file URL form is the one the opening settings act on. A bare path
+      // is rendered as inline code and handled by DSH itself, so its route
+      // cannot follow a preference this plugin owns.
       assert.match(entry.description, /file:\/\/\//u, 'names the three-slash form')
-      assert.match(entry.description, /three slashes/iu, 'warns about slash count')
+      assert.match(entry.description, /settings act on/iu, 'says why that form')
       assert.match(entry.whenToUse, /skip/iu, 'says when not to fire')
     })
   })
@@ -150,6 +161,151 @@ describe('local-file link skill', () => {
     assert.notEqual(first.content, undefined)
   })
 
+
+  test('explains a dead click instead of letting the model improvise', async () => {
+    // The master switch in Settings turns off interception, but the skill is
+    // registered from the Host half at load time and the switch lives in the
+    // browser's localStorage — the two cannot see each other. So the skill body
+    // has to carry the explanation, or a model seeing an unresponsive link will
+    // describe it as a broken plugin or fall back to bare paths.
+    const skills = fakeSkills()
+    registerLocalFileLinkSkill({ skills }, recordingLog())
+    const definition = await skills.providers[0].get({}, {})
+    const body = definition.content
+
+    assert.match(body, /点了没反应/u, 'names the symptom the user sees')
+    assert.match(body, /关闭/u, 'attributes it to the switch, not a defect')
+    assert.match(body, /不要改用纯文本路径|不要绕路/u, 'tells the model not to work around it')
+    assert.match(body, /不影响本提示/u, 'says the skill itself survives the switch')
+  })
+
+  test('describes the actual default per format group', async () => {
+    // The body used to promise the sidebar for PDF alongside markdown, and said
+    // nothing about HTML going to the browser. Both are claims about behaviour
+    // a reader can check in one click, so they have to match decideOpenMode.
+    const skills = fakeSkills()
+    registerLocalFileLinkSkill({ skills }, recordingLog())
+    const body = (await skills.providers[0].get({}, {})).content
+    assert.match(body, /html/iu, 'HTML is named')
+    assert.match(body, /浏览器/u, 'and pointed at the browser')
+    assert.match(body, /frameset/u, 'with the reason it cannot preview')
+  })
+
+
+  test('leads with the form the opening settings can act on', async () => {
+    // Only a file:/// URL reaches this plugin's click handler with a path in
+    // hand. A bare path is rendered as inline code with no path anywhere on
+    // the DOM, and DSH opens it itself — so a skill that taught the bare form
+    // would point users at links the settings page can never influence.
+    const skills = fakeSkills()
+    registerLocalFileLinkSkill({ skills }, recordingLog())
+    const body = (await skills.providers[0].get({}, {})).content
+
+    const firstExample = body.indexOf('[说明文字](')
+    assert.ok(firstExample !== -1, 'an example exists')
+    const example = body.slice(firstExample, firstExample + 80)
+    assert.match(example, /\[说明文字\]\(file:\/\/\//u, 'the first example is a file URL')
+
+    // And the body says why, rather than leaving it as an unexplained rule.
+    assert.match(body, /受插件设置控制/u, 'explains that settings act on this form')
+    assert.match(body, /三个斜杠/u, 'states the slash count')
+
+    // Relative paths are still called out: that failure mode is independent
+    // of the prefix and depends on the session working directory.
+    assert.match(body, /相对路径[^\n]*会从[^\n]*工作目录[^\n]*解析/u, 'explains relative paths')
+  })
+
+  test('hides the skill while the feature is off, without unregistering', async () => {
+    // The skill teaches a format that only works while this feature intercepts
+    // clicks; with the feature off the model must not be told to write dead
+    // links. Hiding it at catalog time instead of skipping registration keeps
+    // the switch instant — a provider registered only while on would need a
+    // remount to come back.
+    const { apply } = await import('../lib/index.js')
+    const skills = fakeSkills()
+    const ctx = {
+      logger: () => ({ info() {}, warn() {}, debug() {} }),
+      inject(names, callback) {
+        if (names.includes('skills')) callback({ get: (n) => (n === 'skills' ? skills : undefined), skills })
+      },
+    }
+    assert.doesNotThrow(() => apply(ctx, { linkEnabled: false }))
+    assert.equal(skills.providers.length, 1, 'the provider stays registered')
+    assert.deepEqual(await skills.providers[0].list(), [], 'but lists nothing')
+    assert.equal(await skills.providers[0].get({}, {}), undefined, 'and cannot be loaded by name')
+  })
+
+  test('defaults to on when the configuration says nothing', async () => {
+    // Every release before this switch existed registered the skill, so an
+    // older profile (or a caller passing nothing) must keep that behaviour.
+    const { linkEnabledOf } = await import('../lib/config.js')
+    assert.equal(linkEnabledOf(undefined), true)
+    assert.equal(linkEnabledOf(null), true)
+    assert.equal(linkEnabledOf({}), true)
+    assert.equal(linkEnabledOf({ linkEnabled: true }), true)
+    assert.equal(linkEnabledOf({ linkEnabled: false }), false)
+    // Only an explicit false turns it off; anything else keeps it on.
+    assert.equal(linkEnabledOf({ linkEnabled: 0 }), true)
+    assert.equal(linkEnabledOf({ linkEnabled: '' }), true)
+    // A volatile field does not arrive as a plain value: the loader hands over
+    // a live reference whose `get()` is the current value. Missing that would
+    // make the switch impossible to turn off without a restart.
+    assert.equal(linkEnabledOf({ linkEnabled: { get: () => false } }), false)
+    assert.equal(linkEnabledOf({ linkEnabled: { get: () => true } }), true)
+  })
+
+  test('exports the Config schema the settings provider looks for', async () => {
+    // The settings provider resolves a plugin's schema off its runtime as
+    // `Config`. A plugin without that export never enters the settings
+    // document at all, so the browser sees the namespace as `unavailable` and
+    // every write comes back `accepted: false` with no error to read. The
+    // switch then flips in the UI and nothing reaches the Host.
+    const mod = await import('../lib/index.js')
+    assert.ok(mod.Config !== undefined, 'the plugin entry must export Config')
+    // A schemastery node is a callable function, not a plain object; what the
+    // settings provider checks is `'toJSON' in schema`.
+    assert.equal(typeof mod.Config.toJSON, 'function', 'it is a real schema node')
+  })
+
+
+  test('marks the switch volatile and keeps its default', async () => {
+    // `dsh-settings` builds the browser-projected form by walking the schema
+    // for nodes carrying the volatile mark. A schema that holds no marked node
+    // produces no form, the namespace never reaches the client, and the write
+    // is refused as `unavailable` — with nothing to read in the console.
+    const { Config, fieldVolatility } = await import('../lib/config.js')
+    assert.ok(Config !== undefined, 'the schema exists')
+    assert.equal(fieldVolatility, 'configured', 'this schemastery supports the marker')
+    const field = Config.dict.linkEnabled
+    assert.ok(field !== undefined, 'the switch field exists')
+    assert.ok(field.marks.includes('volatile'), 'the field carries the volatile mark')
+    // The mark must be on the node the schema holds, not on a discarded copy:
+    // `.volatile()` returns a new node rather than mutating in place.
+    assert.equal(field.toJSON().meta.volatile, true)
+    // Marking must not drop the default — the projected form and the resolved
+    // config both read it, and an older profile has no stored value.
+    assert.equal(field.defaultValue, true, 'the default survives marking')
+  })
+  test('places Config on the default export the loader mounts', async () => {
+    // The loader mounts `exports.default ?? exports` and the settings provider
+    // then reads `fiber.runtime.Config`. A default object without the schema
+    // hides every named export from that lookup, which is how the namespace
+    // stayed `unavailable` through four schema rewrites.
+    const mod = await import('../lib/index.js')
+    const runtime = mod.default ?? mod
+    assert.equal(typeof runtime.apply, 'function', 'the loader still finds apply')
+    assert.ok(runtime.Config !== undefined, 'the mounted runtime carries Config')
+    assert.equal(runtime.Config, mod.Config, 'it is the same schema, not a copy')
+  })
+  test('declares the switch as a browser-writable volatile field', async () => {
+    // `.volatile()` is what projects the field to the client. A plain boolean
+    // would be editable only by hand in the profile, and the browser write
+    // would be refused as an unknown field.
+    const source = readFileSync(new URL('../lib/config.js', import.meta.url), 'utf8')
+    assert.match(source, /LINK_ENABLED_FIELD/u)
+    assert.match(source, /volatile\(\)/u, 'the field is volatile')
+    assert.match(source, /export const Config/u, 'the schema is exported under that name')
+  })
   test('the shipped file is the one packaged with the plugin', async () => {
     // `files` has to list skills/, or the packaged plugin registers a skill
     // whose body cannot be read — the failure only shows up at load time.
@@ -177,12 +333,46 @@ describe('local-file link skill', () => {
         if (names.includes('skills')) callback({ get: (n) => (n === 'skills' ? skills : undefined), skills })
       },
     }
-    assert.doesNotThrow(() => apply(ctx))
+    assert.doesNotThrow(() => apply(ctx, { linkEnabled: true }))
     assert.ok(
       injected.some((names) => names.includes('skills')),
       'apply must inject skills',
     )
     assert.equal(skills.providers.length, 1, 'apply must register the skill provider')
+    assert.equal((await skills.providers[0].list()).length, 1, 'and list it while the switch is on')
+  })
+
+  test('follows the live switch without a remount', async () => {
+    // The loader hands the Host a live reference (`{ get() }`) rather than the
+    // value that was true at load time. Reading it per catalog build is what
+    // lets the switch take effect on the next turn instead of at the next
+    // restart — the whole reason the switch was declared volatile.
+    const { registerLocalFileLinkSkill } = await import('../lib/index.js')
+    const skills = fakeSkills()
+    let on = true
+    const config = { linkEnabled: { get: () => on } }
+    registerLocalFileLinkSkill({ skills, config }, recordingLog())
+    assert.equal((await skills.providers[0].list()).length, 1, 'listed while on')
+    on = false
+    assert.deepEqual(await skills.providers[0].list(), [], 'hidden once the live value flips')
+    assert.equal(await skills.providers[0].get({}, {}), undefined, 'a stale candidate loads nothing')
+    on = true
+    assert.equal((await skills.providers[0].list()).length, 1, 'back on without a restart')
+  })
+
+  test('drops the catalog cache when the host commits a settings change', async () => {
+    // `dsh-skill` caches a catalog snapshot per revision and rebuilds it only
+    // when a registration changes or a provider invalidates. Without this the
+    // live value would flip while the model kept seeing the cached catalog
+    // until the plugin was remounted.
+    const { registerLocalFileLinkSkill } = await import('../lib/index.js')
+    const skills = fakeSkills()
+    const handlers = new Map()
+    const host = { on(event, handler) { handlers.set(event, handler) } }
+    registerLocalFileLinkSkill({ skills, config: {}, ctx: host }, recordingLog())
+    assert.ok(handlers.has('loader/volatile-update'), 'the commit event is observed')
+    handlers.get('loader/volatile-update')([['linkEnabled']])
+    assert.equal(skills.controls[0].invalidations, 1, 'the cached catalog is dropped')
   })
 
   test('declares no plugin-level inject, so a missing service cannot park the fiber', async () => {
@@ -212,7 +402,7 @@ describe('local-file link skill', () => {
         // never resolves.
       },
     }
-    assert.doesNotThrow(() => apply(ctx))
+    assert.doesNotThrow(() => apply(ctx, { linkEnabled: true }))
     assert.ok(
       injected.some((names) => names.includes('skills')),
       'skills must be requested through ctx.inject',

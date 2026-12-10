@@ -5,6 +5,7 @@
  * the props it derives, so no browser and no React renderer is involved.
  */
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 
 /** Captured ModuleLoader definition from the client bundle. */
@@ -452,8 +453,9 @@ describe('status bar styles', () => {
     // In the light theme bg-base, bg-layer-1, bg-layer-2 and bg-layer-3 all
     // resolve to pure white. A switch track or badge drawn with one of them is
     // invisible on a white settings card — that shipped once and read as
-    // "the preview switch is missing". Only the popover may use a layer token,
-    // because it also carries a border and a shadow.
+    // "the preview switch is missing". Only a surface that also carries a
+    // border and a shadow may use a layer token, because those draw the edge
+    // the white fill cannot.
     const css = internals.BAR_CSS
     const offenders = []
     for (const line of css.split('\n')) {
@@ -462,9 +464,13 @@ describe('status bar styles', () => {
     }
     assert.deepEqual(
       offenders,
-      ['background: var(--dsw-alias-bg-layer-1); border: .5px solid var(--dsw-alias-border-l2);'],
-      'only the popover may use a layer token (it has a border and a shadow)',
+      [
+        // the popover: border + shadow
+        'background: var(--dsw-alias-bg-layer-1); border: .5px solid var(--dsw-alias-border-l2);',
+      ],
+      'only surfaces with a border and a shadow may use a layer token',
     )
+    // actually there, so the entry above is not a blanket permission.
   })
 
   it('keeps the switch track on a mid neutral so both states are visible', () => {
@@ -472,6 +478,95 @@ describe('status bar styles', () => {
     assert.match(internals.BAR_CSS, /\.wbp-switchTrack\[data-on="true"\] \{ background: var\(--dsw-alias-state-business-primary\)/u)
     // A hairline keeps the thumb readable against the off track.
     assert.match(internals.BAR_CSS, /\.wbp-switchThumb \{[^}]*box-shadow/u)
+  })
+
+
+
+
+  it('states which link forms the settings reach', () => {
+    // The opening settings act on file:/// URLs only. A bare path in a
+    // transcript is rendered as inline code with no path on the DOM, and DSH
+    // opens it itself — always in the sidebar preview. Without a note saying
+    // so, a reader sets `.html` to the system program, clicks a bare path,
+    // sees the sidebar anyway, and concludes the setting is broken.
+    for (const dict of [internals.zh, internals.en]) {
+      assert.equal(typeof dict.openModeScope, 'string', 'a scope note exists')
+      assert.match(dict.openModeScope, /file:\/\/\//u, 'it names the form that works')
+    }
+    // The note is rendered, not just defined.
+    const source = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
+    assert.match(source, /translate\(t, "openModeScope"\)/u, 'the note is mounted')
+  })
+
+
+  it('injects the service that carries the switch to the Host', () => {
+    // A service absent from `inject` is absent from `ctx`, and reading an
+    // absent property is not an error — it is `undefined`. The write then
+    // returns early and nothing reaches the profile, so the switch appears to
+    // work in the browser while the Host keeps registering the skill. That is
+    // exactly what shipped: the patch file was never touched by a toggle.
+    const source = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
+    const match = source.match(/var inject = \[([^\]]*)\]/u)
+    assert.ok(match !== null, 'the plugin declares an inject list')
+    assert.match(match[1], /configForms/u, 'configForms must be injected')
+
+    // And the guard that silently swallowed the failure is gone in spirit:
+    // the call site must actually reach the service.
+    const call = source.indexOf('function syncLinkEnabled')
+    assert.ok(call !== -1, 'the switch is mirrored')
+    const body = source.slice(call, call + 600)
+    assert.match(body, /ctx\.configForms\.get\(ENTRY_ID\)/u)
+  })
+  it('addresses the config form by loader entry id, not package name', () => {
+    // configForms keys a form by the `id` on the loader row. That row reads
+    // `id: workbench-plus` / `name: dsh-workbench-plus`, so asking for the
+    // package name produced a form for an entry that does not exist: the
+    // write was refused, the switch flipped in the browser, and the Host
+    // never learned about it — which is why turning the switch off left the
+    // skill registered on the next boot.
+    assert.equal(internals.ENTRY_ID, 'workbench-plus')
+    assert.notEqual(internals.ENTRY_ID, internals.PACKAGE_ID)
+
+    const source = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
+    const call = source.indexOf('ctx.configForms.get(')
+    assert.ok(call !== -1, 'the config form is requested')
+    const arg = source.slice(call, call + 60)
+    assert.match(arg, /ctx\.configForms\.get\(ENTRY_ID\)/u, 'the form is keyed by the entry id')
+    assert.doesNotMatch(arg, /configForms\.get\(PACKAGE_ID\)/u, 'never by the package name')
+  })
+
+  it('declares the same id in the loader patch as the client probes', () => {
+    // The two halves have to agree on this string: the patch is where the id is
+    // written, and the client is where it is read back.
+    const patch = readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
+    assert.match(patch, new RegExp('- id: ' + internals.ENTRY_ID + '\\b', 'u'), 'patch declares the entry id')
+    assert.match(patch, /name: dsh-workbench-plus/u, 'and the package name on the same row')
+    assert.match(patch, /linkEnabled: true/u, 'and seeds the switch so apply() receives it')
+  })
+  it('names the extensions each group claims in a hover target', () => {
+    // A group called "Code" could plausibly hold anything, so the mapping has
+    // to be visible somewhere. The tooltip carries it, and it is built from
+    // OPEN_MODE_GROUPS rather than a second hand-written list — a copy would
+    // drift the moment an extension is added.
+    const source = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
+    const start = source.indexOf('var selectRow = function')
+    assert.ok(start !== -1, 'selectRow exists')
+    const end = source.indexOf('var autoCount', start)
+    const body = source.slice(start, end === -1 ? undefined : end)
+
+    assert.match(body, /extensions\b/u, 'the row takes an extension list')
+    assert.match(body, /wbp-info/u, 'with the class the stylesheet draws')
+    assert.match(body, /title: extensionText/u, 'the list rides the native title')
+    assert.match(body, /aria-label/u, 'screen readers get it too')
+    // Two hover layers shipped once: the platform already draws a tooltip for
+    // title, so a second one must not exist.
+    assert.doesNotMatch(body, /data-tip/u, 'no second hover layer')
+    assert.doesNotMatch(internals.BAR_CSS, /wbp-info::after/u, 'and no CSS bubble either')
+
+    // The groups are the single source: every one has a non-empty list.
+    for (const group of internals.OPEN_MODE_GROUPS) {
+      assert.ok(Array.isArray(group.extensions) && group.extensions.length > 0, group.id + ' has extensions')
+    }
   })
 
   it('ships all four looks, four palettes and three corner shapes', () => {
@@ -859,5 +954,111 @@ describe('which sessions get stamped when the open session moves', () => {
     assert.deepEqual(internals.seenTransitions(null, 'a'), [
       { sessionId: 'a', updatedAt: null },
     ])
+  })
+})
+
+
+// == Settings tabs ========================================================
+
+describe('settings tabs', () => {
+  it('splits the page into appearance and local-file tabs', () => {
+    // The settings shell gives a section one page and no sub-navigation, so a
+    // plugin that grows a second topic has to draw its own. Without the split
+    // both topics shared one column and neither was findable.
+    const css = internals.BAR_CSS
+    assert.match(css, /\.wbp-tabs\s*\{/u, 'a tab strip exists')
+    assert.match(css, /\.wbp-tab\[data-on="true"\]/u, 'the active tab is styled')
+    assert.match(css, /\.wbp-panel\s*\{/u, 'panels are their own container')
+    // A tab is navigation, not a value picker: it must not reuse the segmented
+    // control the style pickers use.
+    assert.doesNotMatch(css, /\.wbp-tabs\s+[^{]*\.wbp-seg/u, 'the strip is not the segmented control')
+  })
+
+  it('names both tabs in every locale', () => {
+    for (const dict of [internals.zh, internals.en]) {
+      assert.equal(typeof dict.tabAppearance, 'string')
+      assert.equal(typeof dict.tabFiles, 'string')
+      assert.ok(dict.tabAppearance.length > 0)
+      assert.ok(dict.tabFiles.length > 0)
+    }
+  })
+
+  it("explains both halves of the local-file switch, and that it is immediate", () => {
+    // One switch crosses two processes: the browser takeover of clicks and the
+    // Host-side skill that teaches the model the link format. A hint that only
+    // talked about dead clicks left the reader unable to predict why the agent
+    // stops writing clickable paths — and 0.9.8's text still promised a restart
+    // after 0.9.9 had made the switch live.
+    for (const dict of [internals.zh, internals.en]) {
+      assert.match(dict.openModeEnabledHint, /local-file-links/u, 'names the skill')
+      assert.match(dict.openModeEnabledHint, /file:\/\/\//u, 'and the link form it teaches')
+    }
+    assert.match(internals.zh.openModeEnabledHint, /右键/u, 'right-click behaviour is still stated')
+    assert.match(internals.zh.openModeEnabledHint, /下一轮/u, 'says when it takes effect')
+    assert.match(internals.zh.openModeEnabledHint, /不需要重启/u, 'and that no restart is needed')
+    assert.match(internals.en.openModeEnabledHint, /next turn/iu, 'same promise in English')
+    assert.match(internals.en.openModeEnabledHint, /no restart/iu)
+    // The off-state note repeats it where the eye lands right after switching off.
+    assert.match(internals.zh.openModeOff, /local-file-links/u)
+    assert.match(internals.en.openModeOff, /local-file-links/u)
+  })
+})
+
+
+describe('settings inject surface', () => {
+
+  it('injects every handler the settings panel calls', () => {
+    // A handler the panel calls but the registration does not inject is
+    // undefined at the call site, and the panel degrades to a control that
+    // looks responsive and changes nothing. That is exactly how the local-file
+    // dropdowns shipped: getOpenMode and onOpenMode were wired into the
+    // component but never into the inject factory, so every commit returned
+    // early and no value was ever written.
+    const source = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
+    const reg = source.indexOf('id: "workbench-plus"')
+    assert.ok(reg !== -1, 'the settings section is registered')
+    const segment = source.slice(reg, reg + 900)
+    for (const key of [
+      't:',
+      'getSettings:',
+      'subscribe:',
+      'onToggle:',
+      'getPreview:',
+      'setPreview:',
+      'subscribePreview:',
+      'getOpenMode:',
+      'onOpenMode:',
+    ]) {
+      assert.ok(segment.includes(key), 'the inject factory must supply ' + key)
+    }
+  })
+})
+
+describe('local-file settings state', () => {
+  it('holds the open-mode preference in state and subscribes to changes', () => {
+    // Reading getOpenMode() on every render is not enough: committing a value
+    // does not re-render the component, so the dropdown snapped back and every
+    // choice looked ignored. The component must hold state and refresh it from
+    // the settings subscription — the same shape StatusBarSettings uses.
+    const source = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
+    const start = source.indexOf('function LocalFileSettings(props)')
+    assert.ok(start !== -1, 'LocalFileSettings exists')
+    const end = source.indexOf('function StatusBarGlyph', start)
+    const body = source.slice(start, end === -1 ? undefined : end)
+
+    assert.match(body, /React\.useState\(read\)/u, 'the preference lives in state')
+    assert.match(body, /React\.useEffect\(/u, 'and is refreshed from a subscription')
+    assert.match(body, /props\.subscribe/u, 'through the settings subscription')
+    assert.match(body, /setMode\(read\(\)\)/u, 're-reading the stored value after a commit')
+  })
+
+  it('passes the subscription down from the settings page', () => {
+    const source = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
+    const mount = source.indexOf('React.createElement(LocalFileSettings')
+    assert.ok(mount !== -1, 'the panel mounts the component')
+    const slice = source.slice(mount, mount + 320)
+    assert.match(slice, /subscribe: props\.subscribe/u, 'subscribe is threaded through')
+    assert.match(slice, /getOpenMode: props\.getOpenMode/u)
+    assert.match(slice, /onOpenMode: props\.onOpenMode/u)
   })
 })

@@ -1,0 +1,10 @@
+{
+  "name": "@deepseek-ai/schemastery",
+  "version": "0.0.0-test-stub",
+  "private": true,
+  "type": "module",
+  "description": "Local stand-in so `node --test` can resolve the schema library that only the DSH runtime ships. Never published: `files` in the plugin manifest does not include test/.",
+  "exports": {
+    ".": "./index.js"
+  }
+}

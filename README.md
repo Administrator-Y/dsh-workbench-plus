@@ -99,6 +99,8 @@ when the link can be tied to a Session; otherwise the opener's own verdict stand
 > Check whether the path opens in the current login session first — network shares usually need
 > `net use` or one Explorer visit with remembered credentials — instead of suspecting the plugin.
 
+**The switch covers two halves.** *Settings → Workbench Plus → Local files* turns the takeover off and on. Off restores stock DSH behaviour — a `file:///` click does nothing and right-click shows no file menu — and stops listing the `local-file-links` skill that teaches the model to write such links, so it stops producing them. The change lands on the next turn; **no restart**. Bare paths are untouched: DSH renders them as inline code and previews them itself, with no path on the DOM for this plugin to read.
+
 **Limits**:
 
 - Custom schemes other than `file:` and bare Windows paths (`vscode:`, `obsidian:`, …) are **unsupported** — they need the Electron main process allowlist changed, which is modifying DSH itself.

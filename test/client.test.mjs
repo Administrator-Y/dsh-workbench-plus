@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 
 /** Captured ModuleLoader definition from the client bundle. */
@@ -72,21 +73,67 @@ describe('pure layout helpers', () => {
 
   it('normalizes stored preferences and tolerates bad values', () => {
     const bar = { enabled: true, awaiting: true, unread: true, running: true, today: false, pulse: true, style: 'filled', palette: 'default', radius: 'pill', solid: true }
+    const om = internals.defaultOpenMode()
     assert.deepEqual(internals.normalizePrefs({ position: 'bottom', height: '420' }), {
       position: 'bottom',
       height: 420,
       statusBar: bar,
+      openMode: om,
     })
     assert.deepEqual(internals.normalizePrefs({ position: 'other', height: -1 }), {
       position: 'right',
       height: null,
       statusBar: bar,
+      openMode: om,
     })
-    assert.deepEqual(internals.normalizePrefs(null), { position: 'right', height: null, statusBar: bar })
+    assert.deepEqual(internals.normalizePrefs(null), { position: 'right', height: null, statusBar: bar, openMode: om })
   })
 
+
+  it('round-trips the open-mode preference through storage', () => {
+    // Every durable field has to be named twice: once in normalizePrefs, once
+    // in writePrefs. openMode was added to the reader and the UI but not to
+    // the writer, so a choice survived in memory, looked applied, and was
+    // gone after the next reload — the dropdown read back as the default and
+    // every click went wherever the extension tables said.
+    const map = new Map()
+    const storage = {
+      getItem(key) { return map.has(key) ? map.get(key) : null },
+      setItem(key, value) { map.set(key, value) },
+    }
+    const prefs = internals.normalizePrefs(null)
+    prefs.openMode.fallback = 'system'
+    prefs.openMode.types.markdown = 'system'
+    prefs.openMode.types.html = 'sidebar'
+    internals.writePrefs(storage, prefs)
+
+    const stored = JSON.parse(map.get(internals.STORAGE_KEY))
+    assert.ok(stored.openMode !== undefined, 'writePrefs must persist openMode')
+
+    const back = internals.readPrefs(storage)
+    assert.equal(back.openMode.fallback, 'system')
+    assert.equal(back.openMode.types.markdown, 'system')
+    assert.equal(back.openMode.types.html, 'sidebar')
+    // And the value that comes back is the one routing uses.
+    assert.equal(internals.decideOpenMode('C:/a/x.md', back.openMode, true), 'system')
+    assert.equal(internals.decideOpenMode('C:/a/x.html', back.openMode, true), 'preview')
+  })
+
+  it('names every durable field in both the reader and the writer', () => {
+    // The structural guard for the same class of mistake: a field that the
+    // reader understands but the writer drops is invisible until a reload.
+    const source = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
+    const writeStart = source.indexOf('function writePrefs(storage, prefs)')
+    assert.ok(writeStart !== -1, 'writePrefs exists')
+    const writeEnd = source.indexOf('function getStorage', writeStart)
+    const body = source.slice(writeStart, writeEnd === -1 ? undefined : writeEnd)
+    for (const field of ['position', 'height', 'statusBar', 'openMode']) {
+      assert.ok(body.includes(field + ':'), 'writePrefs must persist ' + field)
+    }
+  })
   it('reads and writes preferences without throwing on storage failure', () => {
     const bar = { enabled: true, awaiting: true, unread: true, running: true, today: false, pulse: true, style: 'filled', palette: 'default', radius: 'pill', solid: true }
+    const om = internals.defaultOpenMode()
     const map = new Map()
     const storage = {
       getItem(key) {
@@ -96,9 +143,9 @@ describe('pure layout helpers', () => {
         map.set(key, value)
       },
     }
-    assert.deepEqual(internals.readPrefs(storage), { position: 'right', height: null, statusBar: bar })
+    assert.deepEqual(internals.readPrefs(storage), { position: 'right', height: null, statusBar: bar, openMode: om })
     internals.writePrefs(storage, { position: 'bottom', height: 400 })
-    assert.deepEqual(internals.readPrefs(storage), { position: 'bottom', height: 400, statusBar: bar })
+    assert.deepEqual(internals.readPrefs(storage), { position: 'bottom', height: 400, statusBar: bar, openMode: om })
 
     const throwing = {
       getItem() {
@@ -108,9 +155,9 @@ describe('pure layout helpers', () => {
         throw new Error('no storage')
       },
     }
-    assert.deepEqual(internals.readPrefs(throwing), { position: 'right', height: null, statusBar: bar })
+    assert.deepEqual(internals.readPrefs(throwing), { position: 'right', height: null, statusBar: bar, openMode: om })
     assert.doesNotThrow(() => internals.writePrefs(throwing, { position: 'bottom', height: 400 }))
-    assert.deepEqual(internals.readPrefs(null), { position: 'right', height: null, statusBar: bar })
+    assert.deepEqual(internals.readPrefs(null), { position: 'right', height: null, statusBar: bar, openMode: om })
   })
 })
 
@@ -128,9 +175,27 @@ describe('local-file link opening', () => {
     assert.equal(internals.decodeLocalFilePath('file://server/share/a.html'), '\\\\server\\share\\a.html')
     // localhost: only if it is the whole host.
     assert.equal(internals.decodeLocalFilePath('file://localhost/D:/a/b.html'), 'D:\\a\\b.html')
-    // A bare Windows path is accepted as-is.
+    // A bare Windows path is accepted, and its separators are normalised: the
+    // Host half hands this to Windows programs, while a model writing a link
+    // naturally types forward slashes.
     assert.equal(internals.decodeLocalFilePath('D:\\a\\b.html'), 'D:\\a\\b.html')
-    assert.equal(internals.decodeLocalFilePath('D:/a/b.html'), 'D:/a/b.html')
+    assert.equal(internals.decodeLocalFilePath('D:/a/b.html'), 'D:\\a\\b.html')
+  })
+
+  it('spells the same file identically however the link was written', () => {
+    // Both spellings reach the same Host call, so both must decode to the same
+    // string. They did not: the `file://` branch flattened separators and the
+    // bare-path branch did not, so one file arrived as `D:\a\b.md` and the
+    // other as `D:/a/b.md` depending on how a model happened to write it.
+    const bare = internals.decodeLocalFilePath('C:/demo-files/notes.md')
+    const url = internals.decodeLocalFilePath('file:///C:/demo-files/notes.md')
+    assert.equal(bare, url, 'bare and file:// spellings must agree')
+    assert.equal(bare, 'C:\\demo-files\\notes.md')
+
+    // Percent escapes are decoded in the bare form too, not just the URL form.
+    assert.equal(internals.decodeLocalFilePath('C:/a/b%20c.md'), 'C:\\a\\b c.md')
+    // A drive letter alone is not a path the Host can open.
+    assert.equal(internals.decodeLocalFilePath('C:/'), 'C:\\')
   })
 
   it('refuses non-file destinations so the stock handling stays in charge', () => {
@@ -455,6 +520,83 @@ describe('local-file link opening', () => {
       ),
     )
     assert.equal(slot.current, null)
+  })
+
+  it('does nothing at all when the master switch is off', () => {
+    // "Off" has to mean off: no claim, no preventDefault, no preview attempt,
+    // no context menu. The stock defect comes back with it — the link looks
+    // clickable and does nothing — and that is the honest meaning of the
+    // switch. Swallowing the click while also not opening anything would be
+    // strictly worse than leaving it alone.
+    const document = createClickDocument()
+    const opened = []
+    const previews = []
+    internals.installLocalLinkOpener({
+      document,
+      getOpenPath: () => (path) => {
+        opened.push(path)
+        return Promise.resolve({ ok: true })
+      },
+      getPreviewPath: () => (sessionId, path) => {
+        previews.push(path)
+        return true
+      },
+      getOpenMode: () => ({ ...internals.defaultOpenMode(), enabled: false }),
+    })
+
+    const event = document.click(createAnchorTarget('file:///D:/a/report.md'))
+    assert.deepEqual(opened, [], 'no Host open')
+    assert.deepEqual(previews, [], 'no preview attempt')
+    assert.equal(event.preventDefaultCalls, 0, 'the click is left alone')
+    assert.equal(event.stopPropagationCalls, 0)
+  })
+
+  it('still routes when the switch is on', () => {
+    // The other half of the pair: the same fixture with the switch on must
+    // still take the click, or the test above would pass with the whole
+    // opener removed.
+    const document = createClickDocument()
+    const opened = []
+    internals.installLocalLinkOpener({
+      document,
+      getOpenPath: () => (path) => {
+        opened.push(path)
+        return Promise.resolve({ ok: true })
+      },
+      getPreviewPath: () => () => false,
+      getOpenMode: () => internals.defaultOpenMode(),
+    })
+    const event = document.click(createAnchorTarget('file:///D:/a/report.md'))
+    assert.deepEqual(opened, ['D:\\a\\report.md'])
+    assert.equal(event.preventDefaultCalls, 1)
+  })
+
+  it('routes a previewable file to the preview and an HTML page to the Host', () => {
+    // The preference reaches the actual gesture, not just decideOpenMode.
+    const document = createClickDocument()
+    const opened = []
+    const previews = []
+    internals.installLocalLinkOpener({
+      document,
+      getOpenPath: () => (path) => {
+        opened.push(path)
+        return Promise.resolve({ ok: true })
+      },
+      getPreviewPath: () => (sessionId, path) => {
+        previews.push(path)
+        return true
+      },
+      getOpenMode: () => internals.defaultOpenMode(),
+    })
+
+    // The preview path needs a Session: the resource address is scoped to one.
+    document.click(createAnchoredTargetInSession('file:///D:/a/notes.md'))
+    assert.deepEqual(previews, ['D:\\a\\notes.md'], 'markdown previews')
+    assert.deepEqual(opened, [], 'and does not reach the Host')
+
+    document.click(createAnchoredTargetInSession('file:///D:/a/report.html'))
+    assert.deepEqual(previews, ['D:\\a\\notes.md'], 'html does not preview by default')
+    assert.deepEqual(opened, ['D:\\a\\report.html'], 'html goes to the Host')
   })
 })
 
@@ -1411,7 +1553,7 @@ describe('guide action slot contract', () => {
 
 describe('plugin exports', () => {
   it('declares the injected services, the internals surface and the copy', () => {
-    assert.deepEqual(client.inject, ['slots', 'locale'])
+    assert.deepEqual(client.inject, ['slots', 'locale', 'configForms'])
     assert.equal(typeof client.apply, 'function')
     assert.equal(internals.PACKAGE_ID, 'dsh-workbench-plus')
     assert.equal(internals.LOCALE_NAMESPACE, 'workbenchPlus')
@@ -2194,5 +2336,141 @@ describe('sidebar preview routing', () => {
     }, slot)
     assert.equal(slot.current('s1', 'D:\\w\\a.md'), true)
     assert.deepEqual(seen, ['dsh-resource://file/session/s1/D:/w/a.md'])
+  })
+})
+
+
+// == Open-mode routing ====================================================
+
+describe('open-mode routing', () => {
+  const route = (path, patch) => {
+    const base = internals.defaultOpenMode()
+    const prefs = { ...base, ...(patch ?? {}), types: { ...base.types, ...((patch ?? {}).types ?? {}) } }
+    return internals.decideOpenMode(path, prefs, true)
+  }
+
+  it('keeps every earlier behaviour when nothing is configured', () => {
+    // The smart default has to reproduce the release before this setting
+    // existed, or every upgrade silently changes where files open.
+    assert.equal(route('D:\\a\\x.md'), 'preview')
+    assert.equal(route('D:\\a\\x.txt'), 'preview')
+    assert.equal(route('D:\\a\\x.ts'), 'preview')
+    assert.equal(route('D:\\a\\x.json'), 'preview')
+    assert.equal(route('D:\\a\\x.png'), 'preview')
+    assert.equal(route('D:\\a\\x.pdf'), 'preview')
+    assert.equal(route('D:\\a\\x.zip'), 'system')
+    assert.equal(route('D:\\a\\x.exe'), 'system')
+    assert.equal(route('D:\\a\\x.mp4'), 'system')
+    assert.equal(route('D:\\a\\x.docx'), 'system')
+  })
+
+  it('sends HTML to the OS by default', () => {
+    // A local page with a frameset, a relative stylesheet or a script source
+    // renders blank in the column; the browser is what the author tested.
+    assert.equal(route('D:\\a\\report.html'), 'system')
+    assert.equal(route('D:\\a\\report.htm'), 'system')
+    assert.equal(route('D:\\a\\report.xhtml'), 'system')
+  })
+
+  it('lets a type override the global default in both directions', () => {
+    // system on a previewable format
+    assert.equal(route('D:\\a\\x.md', { types: { markdown: 'system' } }), 'system')
+    // preview on an OS-only format
+    assert.equal(route('D:\\a\\x.zip', { types: { archive: 'sidebar' } }), 'preview')
+    // and the one that matters: HTML back to the preview
+    assert.equal(route('D:\\a\\report.html', { types: { html: 'sidebar' } }), 'preview')
+  })
+
+  it('treats auto as follow-the-default', () => {
+    assert.equal(route('D:\\a\\x.md', { fallback: 'system' }), 'system')
+    assert.equal(route('D:\\a\\x.md', { fallback: 'sidebar' }), 'preview')
+    // A type explicitly set to auto is the same as leaving it out.
+    assert.equal(route('D:\\a\\x.md', { fallback: 'system', types: { markdown: 'auto' } }), 'system')
+  })
+
+  it('applies the global fallback to every format', () => {
+    assert.equal(route('D:\\a\\x.exe', { fallback: 'sidebar' }), 'preview')
+    assert.equal(route('D:\\a\\x.png', { fallback: 'system' }), 'system')
+    assert.equal(route('D:\\a\\report.html', { fallback: 'sidebar' }), 'preview')
+  })
+
+  it('never previews when the preview service is gone', () => {
+    const base = internals.defaultOpenMode()
+    assert.equal(internals.decideOpenMode('D:\\a\\x.md', base, false), 'system')
+    assert.equal(internals.decideOpenMode('D:\\a\\x.md', { ...base, fallback: 'sidebar' }, false), 'system')
+  })
+
+  it('sends a path with no extension to the OS', () => {
+    assert.equal(route('D:\\a\\README'), 'system')
+    assert.equal(route('D:\\a\\.gitignore'), 'system')
+    assert.equal(route(''), 'system')
+  })
+
+  it('ignores extension case', () => {
+    assert.equal(route('D:\\a\\X.MD'), 'preview')
+    assert.equal(route('D:\\a\\X.HTML'), 'system')
+    assert.equal(route('D:\\a\\X.PNG'), 'preview')
+  })
+
+  it('maps each group to the extensions it claims', () => {
+    const cases = [
+      ['markdown', '.md'], ['text', '.txt'], ['html', '.html'], ['image', '.png'],
+      ['code', '.py'], ['config', '.yaml'], ['pdf', '.pdf'], ['doc', '.docx'],
+      ['sheet', '.xlsx'], ['archive', '.zip'], ['media', '.mp4'], ['exec', '.exe'],
+    ]
+    for (const [group, ext] of cases) {
+      assert.equal(internals.groupOfPath('D:\\a\\x' + ext), group, ext + ' belongs to ' + group)
+    }
+    // A format no group claims.
+    assert.equal(internals.groupOfPath('D:\\a\\x.unknownext'), null)
+    assert.equal(internals.groupOfPath('D:\\a\\noext'), null)
+  })
+
+  it('keeps csv with spreadsheets rather than plain text', () => {
+    // Clicking a data file expects Excel, not a monospace viewer.
+    assert.equal(internals.groupOfPath('D:\\a\\x.csv'), 'sheet')
+    assert.equal(route('D:\\a\\x.csv'), 'system')
+  })
+
+  it('has a group for every extension it claims, with no duplicates', () => {
+    const seen = new Map()
+    for (const group of internals.OPEN_MODE_GROUPS) {
+      for (const ext of group.extensions) {
+        assert.equal(seen.has(ext), false, ext + ' is claimed by both ' + seen.get(ext) + ' and ' + group.id)
+        seen.set(ext, group.id)
+        assert.equal(ext, ext.toLowerCase(), 'extension must be lowercase: ' + ext)
+        assert.ok(ext.startsWith('.'), 'extension must keep its dot: ' + ext)
+      }
+    }
+  })
+
+  it('normalizes a stored preference and fills every group', () => {
+    const base = internals.defaultOpenMode()
+    assert.deepEqual(internals.normalizeOpenMode(null), base)
+    assert.deepEqual(internals.normalizeOpenMode({}), base)
+
+    // A stored value survives, an unknown one falls back, a stale group is dropped.
+    const stored = internals.normalizeOpenMode({
+      enabled: false,
+      fallback: 'sidebar',
+      types: { markdown: 'system', html: 'sidebar', nonsense: 'sidebar' },
+    })
+    assert.equal(stored.enabled, false)
+    assert.equal(stored.fallback, 'sidebar')
+    assert.equal(stored.types.markdown, 'system')
+    assert.equal(stored.types.html, 'sidebar')
+    assert.equal(stored.types.nonsense, undefined, 'a group that no longer exists is dropped')
+    // Every current group is present even when the stored object omitted it.
+    for (const group of internals.OPEN_MODE_GROUPS) {
+      assert.ok(['auto', 'sidebar', 'system'].includes(stored.types[group.id]), group.id)
+    }
+  })
+
+  it('treats a missing enabled flag as on', () => {
+    // Every version before this setting routed links; an old profile must not
+    // stop opening them because the key is absent.
+    assert.equal(internals.normalizeOpenMode({}).enabled, true)
+    assert.equal(internals.normalizeOpenMode({ enabled: 'yes' }).enabled, true, 'non-boolean falls back')
+    assert.equal(internals.normalizeOpenMode({ enabled: false }).enabled, false)
   })
 })

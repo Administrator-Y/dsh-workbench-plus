@@ -17,20 +17,21 @@
 | 路径 | 内容 | 说明 |
 |---|---|---|
 | `package.json` | 插件清单 | `name` / `main` / `exports` / `dsh` 是安装契约 |
-| `lib/index.js` | Host 半 | 包装 `terminalController.shells()`，合并后返回，卸载恢复 |
+| `lib/index.js` | Host 半 | 包装 `terminalController.shells()`，合并后返回，卸载恢复；`Config` 必须同时在具名与默认导出上 |
+| `lib/config.js` | Host 设置 schema | `linkEnabled` 的 volatile 标记与活引用解包，详见「插件自身设置」 |
 | `lib/shells.js` | Shell 探测纯逻辑 | 只依赖 Node，测试直接引用 |
 | `lib/client.js` | Client 半 | **手写** `window.__ModuleLoader__` bundle，无构建步骤 |
 | `locale/` | 卡片文案 | zh/en JSON |
 | `cordis.patch.yml` | bundle patch | `id` 必须与 `package.json name`、client bundle `id` 三者一致 |
-| `test/` | `node:test` 单测 | 当前 172 条，必须保持全绿 |
+| `test/` | `node:test` 单测 | 当前 213 条，必须保持全绿 |
 | `docs/` | 设计与审计文档 | 索引见 `docs/README.md` |
 
 ## 常用命令
 
 ```powershell
 cd D:\dshplugin\dsh-workbench-plus
-npm test          # node --test test/shells.test.mjs test/client.test.mjs test/statusbar.test.mjs test/skill.test.mjs（172 条）
-npm run check     # node --check 三个 lib 文件
+npm test          # node --test test/shells.test.mjs test/client.test.mjs test/statusbar.test.mjs test/skill.test.mjs（213 条）
+npm run check     # node --check 四个 lib 文件
 ```
 
 ## 修改与生效
@@ -142,6 +143,26 @@ export const inject = ['skills']            // ❌ 整个插件会卡死
 - `invocation: { modelInvocable: true, userInvocable: false }`——模型自己加载，不给用户命令入口
 - `get()` 返回的对象必须含 `name` / `description` / `invocation` / `source` / `provider` / `content`
 - skill 正文放在 `skills/` 下，**`package.json` 的 `files` 必须列 `skills`**，否则打包后读不到
+
+## 插件自身设置（Host `Config` / volatile）
+
+本地链接开关要同时被浏览器和 Host 看到：浏览器负责拦截点击，Host 负责决定是否注册 `local-file-links` skill。跨进程唯一的通道是本插件自己的 `Config` 字段 `linkEnabled`（`.volatile()` 标记 → 浏览器用 `ctx.configForms` 写、值存进 profile、loader 以活引用交给 `apply()`）。
+
+**两个坑都真实发生过，加起来赔了 8 个版本（0.9.0–0.9.7），而且都是静默失败：**
+
+1. **`Config` 必须挂在默认导出上。** loader 装载插件时先做 `exports.default ?? exports` 解包（`cordis-plugin-loader` 的 `unwrapExports`），`dsh-settings` 再从 `fiber.runtime.Config` 取 schema。只要写了 `export default { apply }`，具名导出的 `Config` 对设置系统**完全不可见**：namespace 不出现，前端读到 `status: "unavailable"`，每次写回 `accepted: false`，控制台没有任何报错。正确写法是 `export default { Config, apply }`（对照 `dsh-commandcode-goat` 的 `export default { name, inject, Config, apply }`）。
+2. **schemastery 的节点是可调用函数，不是普通对象。** `typeof schema` 是 `'function'`。用 `typeof field !== 'object'` 做类型守卫会把每个真实节点判成 unsupported，`.volatile()` 一次都没执行，schema 保持未标记 —— 症状与第 1 条一模一样。
+
+**其余约束**：
+
+- **开关是即时的，不要退回「按开关决定是否注册」。** provider 常驻注册，`list()` 每次现读 `linkEnabledOf(config)`；`loader/volatile-update` 里调 `control.invalidate()` 让 `dsh-skill` 的 catalog 缓存失效，而 `dsh-tool-skill` 在每轮 `agent/pre-step` 都会重建 catalog，所以下一轮模型就看到新状态。关掉时 `list()` 返回 `[]`、`get()` 返回 `undefined`，模型看不到也不会写死链。0.9.8 及以前是「关就不注册、开就必须重启」，0.9.9 去掉了这个重启。
+- `.volatile()` 返回**新节点**（`Schema(this)` 克隆），必须写回 `dict[key]`，否则标记丢失；它会保留 `meta.default`。
+- volatile 字段在 `apply()` 里拿到的是活引用 `{ get() }`，不是布尔值；读取走 `linkEnabledOf()` 解包。
+- `.volatile()` 从 schemastery 3.18.4 起才有；部署解析的是 profile 自己的副本，所以 `fieldVolatility` 先探测再标记，旧副本下宁可不给表单也不能导入即崩。
+- 离线验证不需要启动 DSH：`test/stubs/schemastery` 把节点做成可调用函数、`volatile()` 返回新节点，`test/skill.test.mjs` 断言 `fieldVolatility === 'configured'` 与 `meta.volatile === true`。**桩若退化成普通对象，这两个坑就测不出来**（0.9.7 的桩正是这样，211 条全绿但真机仍是 unavailable）。
+- 判断「开关没生效」先看 `fiber.runtime.Config` 在不在，再看 schema：上游 `describe()` 的三道过滤是 `schema(entry) → fiber ACTIVE → volatileForm 非空`，前两道与 schema 写法无关。
+- 真机验证可以不用重启 DSH：把包复制进 profile 的 `node_modules/<probe>`，用 `ELECTRON_RUN_AS_NODE=1 <DSH_NODE_EXECUTABLE>` 跑一段脚本，依次做 `ns.default ?? ns` 解包、取 `runtime.Config`、复刻 `volatileForm()`、并调用 `schema({})` 检查活引用 —— 这样能拿到与 `dsh-settings` 一致的判定结果。
+- **写回等于默认值的开关会让覆盖条目从 `profile/cordis.patch.yml` 里消失**，这是上游行为：loader 落盘前走 `schema.simplify()`，值等于 `meta.default` 时返回 `null`。所以 `linkEnabled: true` 不写覆盖（回落到 bundle patch 的 `true`），只有 `false` 才会留下 `config: { linkEnabled: false }`。现场验证时「开关一开、patch 里 grep 不到」是正常的，不是写穿失败。
 
 ## 兼容与边界
 

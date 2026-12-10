@@ -4,6 +4,14 @@
 # `window.__ModuleLoader__.load({ id })` must be the same string: the browser
 # half is discovered from this row's package, and it registers itself under
 # that id.
+#
+# `linkEnabled` is declared here so the loader hands it to `apply()`. The
+# browser writes the same field through `ctx.configForms`, which stores it in
+# the profile configuration — that is how a preference set in the browser is
+# readable by this half on the next boot, and how the skill can be skipped
+# entirely when the user does not want local-file links at all.
 - insert:
     - id: workbench-plus
       name: dsh-workbench-plus
+      config:
+        linkEnabled: true
