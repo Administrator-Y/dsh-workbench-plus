@@ -23,14 +23,14 @@
 | `lib/client.js` | Client 半 | **手写** `window.__ModuleLoader__` bundle，无构建步骤 |
 | `locale/` | 卡片文案 | zh/en JSON |
 | `cordis.patch.yml` | bundle patch | `id` 必须与 `package.json name`、client bundle `id` 三者一致 |
-| `test/` | `node:test` 单测 | 当前 213 条，必须保持全绿 |
+| `test/` | `node:test` 单测 | 当前 216 条，必须保持全绿 |
 | `docs/` | 设计与审计文档 | 索引见 `docs/README.md` |
 
 ## 常用命令
 
 ```powershell
 cd D:\dshplugin\dsh-workbench-plus
-npm test          # node --test test/shells.test.mjs test/client.test.mjs test/statusbar.test.mjs test/skill.test.mjs（213 条）
+npm test          # node --test test/shells.test.mjs test/client.test.mjs test/statusbar.test.mjs test/skill.test.mjs（216 条）
 npm run check     # node --check 四个 lib 文件
 ```
 
@@ -156,6 +156,8 @@ export const inject = ['skills']            // ❌ 整个插件会卡死
 **其余约束**：
 
 - **开关是即时的，不要退回「按开关决定是否注册」。** provider 常驻注册，`list()` 每次现读 `linkEnabledOf(config)`；`loader/volatile-update` 里调 `control.invalidate()` 让 `dsh-skill` 的 catalog 缓存失效，而 `dsh-tool-skill` 在每轮 `agent/pre-step` 都会重建 catalog，所以下一轮模型就看到新状态。关掉时 `list()` 返回 `[]`、`get()` 返回 `undefined`，模型看不到也不会写死链。0.9.8 及以前是「关就不注册、开就必须重启」，0.9.9 去掉了这个重启。
+- **光有 skill 不够，规则还要进系统提示。** skill 的 catalog 只有一行 description，正文按需加载；干净 VM 里的一次会话正是只看 description、把文件名排成表格、一条链接都没有（0.9.10 实测）。所以 `installPromptGuidance()` 通过 `ctx.inject(['systemPrompt'])` 注册 `workbench-plus:local-file-links` 段：`text` 是函数，每次组装时按活引用返回规则或空串（关掉即消失），`order: 8950` 落在第一方 deliverable 文件引用之前，`interpolate: false` 让示例保持字面量。服务缺失时 fail-open，只保留 skill。
+- 同上，**skill 的 description / whenToUse 必须把「列目录、表格」写进适用范围**：旧文案的 “e.g. a report, log, screenshot” 让模型把文件清单判成「顺带提及」而跳过。现在两处口径一致。
 - `.volatile()` 返回**新节点**（`Schema(this)` 克隆），必须写回 `dict[key]`，否则标记丢失；它会保留 `meta.default`。
 - volatile 字段在 `apply()` 里拿到的是活引用 `{ get() }`，不是布尔值；读取走 `linkEnabledOf()` 解包。
 - `.volatile()` 从 schemastery 3.18.4 起才有；部署解析的是 profile 自己的副本，所以 `fieldVolatility` 先探测再标记，旧副本下宁可不给表单也不能导入即崩。

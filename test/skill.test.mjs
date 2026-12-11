@@ -375,6 +375,81 @@ describe('local-file link skill', () => {
     assert.equal(skills.controls[0].invalidations, 1, 'the cached catalog is dropped')
   })
 
+  test('puts the link rule in the system prompt, not only the on-demand skill', async () => {
+    // The catalog carries a one-line description and loads the body on demand.
+    // A clean-VM session answered a directory listing from that description
+    // alone — four file names, no links — so the rule also has to sit in the
+    // prompt itself, where the model cannot skip loading it.
+    const { apply } = await import('../lib/index.js')
+    const skills = fakeSkills()
+    const sections = []
+    const fakePrompt = {
+      section(entry) {
+        sections.push(entry)
+        return () => {}
+      },
+    }
+    const ctx = {
+      logger: () => ({ info() {}, warn() {}, debug() {} }),
+      inject(names, callback) {
+        const scope = {
+          effect(run) { return run() },
+          get: (n) => (n === 'skills' ? skills : n === 'systemPrompt' ? fakePrompt : undefined),
+          skills,
+          systemPrompt: fakePrompt,
+        }
+        if (names.includes('skills') || names.includes('systemPrompt')) callback(scope)
+      },
+    }
+    assert.doesNotThrow(() => apply(ctx, { linkEnabled: true }))
+    assert.equal(sections.length, 1, 'one prompt section is registered')
+    const section = sections[0]
+    assert.equal(section.name, 'workbench-plus:local-file-links')
+    assert.equal(typeof section.text, 'function', 'read at assembly time, so the switch stays live')
+    assert.equal(section.interpolate, false, 'literal text, no variable interpolation')
+    const text = section.text({})
+    assert.match(text, /file:\/\/\//u, 'teaches the three-slash form')
+    assert.match(text, /listing|table/iu, 'names the case that failed: a file listing')
+    assert.match(text, /absolute path/iu, 'asks for the full path, not just a name')
+  })
+
+  test('drops the prompt rule while the switch is off', async () => {
+    // Off means the links are inert, so the instruction must disappear on the
+    // next assembly rather than keep telling the model to write dead links.
+    const { apply } = await import('../lib/index.js')
+    const skills = fakeSkills()
+    const sections = []
+    const fakePrompt = { section: (entry) => { sections.push(entry); return () => {} } }
+    const ctx = {
+      logger: () => ({ info() {}, warn() {}, debug() {} }),
+      inject(names, callback) {
+        if (!names.includes('skills') && !names.includes('systemPrompt')) return
+        callback({
+          effect(run) { return run() },
+          get: (n) => (n === 'skills' ? skills : n === 'systemPrompt' ? fakePrompt : undefined),
+          skills,
+          systemPrompt: fakePrompt,
+        })
+      },
+    }
+    assert.doesNotThrow(() => apply(ctx, { linkEnabled: { get: () => false } }))
+    assert.equal(sections.length, 1, 'the section stays registered')
+    assert.equal(sections[0].text({}), '', 'but contributes no text')
+  })
+
+  test('keeps applying when the systemPrompt service is missing', async () => {
+    const { apply } = await import('../lib/index.js')
+    const skills = fakeSkills()
+    const ctx = {
+      logger: () => ({ info() {}, warn() {}, debug() {} }),
+      inject(names, callback) {
+        if (names.includes('skills')) callback({ get: (n) => (n === 'skills' ? skills : undefined), skills })
+      },
+    }
+    assert.doesNotThrow(() => apply(ctx, { linkEnabled: true }))
+    assert.equal(skills.providers.length, 1, 'the skill is still registered')
+  })
+
   test('declares no plugin-level inject, so a missing service cannot park the fiber', async () => {
     // A plugin-level inject is a precondition: the service must exist before
     // apply() runs, and a missing one parks the fiber instead of calling it.
