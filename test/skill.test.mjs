@@ -316,6 +316,21 @@ describe('local-file link skill', () => {
     )
   })
 
+  test('lets DSH 0.3.x through instead of refusing the whole package', async () => {
+    // `engines.dsh` decides installation: the old range ended at `<0.3.0-0`,
+    // which excludes 0.3.0-rc.1 as well, so every user who upgraded to 0.3.x
+    // had the package refused as `incompatible-version` — installing the
+    // latest release could not help. DSH evaluates the range with
+    // `semver.satisfies(..., { includePrerelease: true })`, so an explicit
+    // 0.3 branch covers 0.3.0-rc.1 through 0.3.9 and stops before 0.4.
+    const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
+    const range = pkg.engines?.dsh
+    assert.equal(typeof range, 'string', 'the engine range exists')
+    assert.match(range, />=0\.3\.0-rc\.1/u, 'a 0.3 branch exists')
+    assert.match(range, /<0\.4\.0-0/u, 'and it still stops before 0.4')
+    assert.doesNotMatch(range.trim(), /<0\.3\.0-0$/u, 'the old bound is no longer the end of the range')
+  })
+
   test('apply() actually wires the skill up', async () => {
     // Every assertion above calls registerLocalFileLinkSkill directly, which
     // says nothing about whether apply() reaches it. Dropping the call from

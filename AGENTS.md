@@ -23,14 +23,14 @@
 | `lib/client.js` | Client 半 | **手写** `window.__ModuleLoader__` bundle，无构建步骤 |
 | `locale/` | 卡片文案 | zh/en JSON |
 | `cordis.patch.yml` | bundle patch | `id` 必须与 `package.json name`、client bundle `id` 三者一致 |
-| `test/` | `node:test` 单测 | 当前 216 条，必须保持全绿 |
+| `test/` | `node:test` 单测 | 当前 217 条，必须保持全绿 |
 | `docs/` | 设计与审计文档 | 索引见 `docs/README.md` |
 
 ## 常用命令
 
 ```powershell
 cd D:\dshplugin\dsh-workbench-plus
-npm test          # node --test test/shells.test.mjs test/client.test.mjs test/statusbar.test.mjs test/skill.test.mjs（216 条）
+npm test          # node --test test/shells.test.mjs test/client.test.mjs test/statusbar.test.mjs test/skill.test.mjs（217 条）
 npm run check     # node --check 四个 lib 文件
 ```
 

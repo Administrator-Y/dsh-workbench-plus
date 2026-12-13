@@ -218,7 +218,7 @@ dsh plugin --profile desktop add github:Administrator-Y/dsh-workbench-plus
 
 ## 兼容性
 
-- 目标 DSH 版本：`>=0.2.1-rc.1 <0.3.0-0`（在 `engines.dsh` 中声明）。
+- 目标 DSH 版本：`>=0.2.1-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0`（在 `engines.dsh` 中声明；第二个分支是为了让 0.3.x（含预发布）不被判成 `incompatible-version`）。
 - 已在 **DSH 0.2.2-rc.1** 上完成源码级兼容性核对：8 项第一方契约（`terminalController.shells`、`sidebarRightTabs`/`keepMounted`、guide actions slot、DOM 属性与网格、主题变量、client manifest、locale）全部成立；2026-11-18 已在 **0.2.2-rc.3** 上复核通过；2026-12-01 在 **0.2.2-rc.5** 上重新核对 `terminalController.shells`（`@Remote` 装饰）、`sidebar.right.tab.guide.actions` slot、`sidebarRightTabs`/`openTab`/`openResource` 与 `session.openWorkspacePath` 仍然存在。核对记录见 [docs/compat-dsh-0.2.2-rc.1.md](docs/compat-dsh-0.2.2-rc.1.md)。
 - 本地链接打开依赖 Host 的 `session.openWorkspacePath` Remote（经 `ctx.inject(["remote","remote.session"], …)` 绑定）。该 Remote 缺失时（例如纯 Web `/` 部署、或 Host 无桌面打开能力）插件**不接管点击**，链接保持 DSH 原生行为。
 - 插件在 **Windows** 上完成主要验证；macOS / Linux 启用 Nushell 探测，其他 Shell 仍依赖 DSH 原有检测。

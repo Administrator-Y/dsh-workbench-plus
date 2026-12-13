@@ -145,18 +145,20 @@ npm publish --otp=123456
 
 **建议提前开启**，不要等到发布当天才处理。
 
-### ⚠️ DSH 升到 0.3 时
+### ⚠️ DSH 升到 0.4 时
 
-`package.json` 里：
+`engines.dsh` 现在是：
 
 ```json
-"engines": { "dsh": ">=0.2.1-rc.1 <0.3.0-0" }
+"engines": { "dsh": ">=0.2.1-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0" }
 ```
 
-**DSH 0.3 发布后，插件会在新版本上被标记为不兼容。** 届时需要：
+0.9.12 之前只有第一段。`<0.3.0-0` 会连 `0.3.0-rc.1` 一起排除：升到 0.3.x 的用户启动时整包被判 `incompatible-version`，装最新版也救不回来。DSH 的判定是 `semver.satisfies(runtimeVersion, range, { includePrerelease: true })`（见 `dsh-app-boot/plugin-compatibility.ts`），所以第二段从 0.3.0-rc.1 一路覆盖到 0.3.9，同时把 0.4.0-rc.1 挡在外面。
 
-1. 在 0.3 上实测四项能力
-2. 改 `engines.dsh` 范围
+**DSH 0.4 发布后**同样会被挡，届时：
+
+1. 在 0.4 上实测四项能力
+2. 加一段 `|| >=0.4.0-rc.1 <0.5.0-0`
 3. 发新版本
 
 上游 contributing.md 有一条相关警告（虽然我们现在没有 `peerDependencies`，将来若加要留意）：

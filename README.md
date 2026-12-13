@@ -228,7 +228,7 @@ or uninstall the old one first. The sidebar preference key changed from `dsh.sid
 
 ## Compatibility
 
-- Target DSH: `>=0.2.1-rc.1 <0.3.0-0` (`engines.dsh`).
+- Target DSH: `>=0.2.1-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0` (`engines.dsh`; the second branch keeps 0.3.x — prereleases included — from being refused as `incompatible-version`).
 - Source-level compatibility was re-checked against **DSH 0.2.2-rc.1**: all 8 first-party contracts (`terminalController.shells`, `sidebarRightTabs`/`keepMounted`, the guide actions slot, DOM attributes/grid, theme variables, client manifest, locale) still hold, and were re-verified on **0.2.2-rc.3** on 2026-11-18. See [docs/compat-dsh-0.2.2-rc.1.md](docs/compat-dsh-0.2.2-rc.1.md).
 - Primarily validated on Windows. macOS/Linux get Nushell detection; other shells stay with DSH's stock discovery.
 - Bottom docking relies on first-party data attributes: `[data-rightbar-col]`, `[data-sidebar-right-panel]` (`push`/`fullscreen`), `[data-sidebar-right-open]`, `[data-rightbar-collapsed]`, `[data-rightbar-fullscreen]`, `[data-side="rightbar"]` (used only to hide DSH's own rightbar resize handle).

@@ -15,7 +15,7 @@
 
 ## 前置条件
 
-- Windows + DSH Desktop（已验证 **0.2.2-rc.5**；`engines.dsh` 要求 `>=0.2.1-rc.1 <0.3.0-0`）
+- Windows + DSH Desktop（已验证 **0.2.2-rc.5**；`engines.dsh` 要求 `>=0.2.1-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0`）
 - Node.js **>=22**（只用于 `npm test` / `npm run check`；插件 Host 半由 DSH 自带运行时执行）
 - 源码放在任意固定路径，路径避免特殊字符；本文以 `D:\dshplugin\dsh-workbench-plus` 为例
 
