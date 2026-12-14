@@ -448,16 +448,18 @@ describe('local-file link opening', () => {
     assert.deepEqual(opened, ['D:\\a\\b.html'])
   })
 
-  it('binds the Session Remote opener through a scoped injection', async () => {
+  it('binds the desktopFiles opener through a scoped injection', async () => {
+    // DSH 0.3 removed `session.openWorkspacePath`; `desktopFiles.open` is what
+    // replaced it, so this is the face a current host answers on.
     const calls = []
     const slot = { current: null }
     const ctx = {
       inject(names, callback) {
-        assert.deepEqual(names, ['remote', 'remote.session'])
+        assert.deepEqual(names, ['remote', 'remote.desktopFiles'])
         callback({
           remote: {
-            session: {
-              openWorkspacePath(request) {
+            desktopFiles: {
+              open(request) {
                 calls.push(request)
                 return Promise.resolve({ ok: true })
               },
@@ -470,10 +472,39 @@ describe('local-file link opening', () => {
     internals.installHostPathOpener(ctx, slot)
 
     assert.equal(typeof slot.current, 'function')
-    // The opener now returns the whole RemoteResult so the caller can read the
+    // The opener returns the whole RemoteResult so the caller can read the
     // failure code, instead of collapsing it to a boolean.
     assert.deepEqual(await slot.current('D:\\a\\b.html'), { ok: true })
+    assert.deepEqual(calls, [{ path: 'D:\\a\\b.html', action: 'open' }])
+  })
+
+  it('falls back to the 0.2.x Session Remote only when desktopFiles is absent', async () => {
+    // One host has one of the two faces. Binding the old one unconditionally
+    // would overwrite the newer binding; binding it never would strand 0.2.x.
+    const calls = []
+    const slot = { current: null }
+    internals.installLegacyHostPathOpener(
+      {
+        inject: (names, callback) => {
+          assert.deepEqual(names, ['remote', 'remote.session'])
+          callback({ remote: { session: { openWorkspacePath: (request) => { calls.push(request); return Promise.resolve({ ok: true }) } } } })
+        },
+      },
+      slot,
+    )
+    assert.deepEqual(await slot.current('D:\\a\\b.html'), { ok: true })
     assert.deepEqual(calls, [{ path: 'D:\\a\\b.html' }])
+
+    // With a newer binding already in place, the legacy pass leaves it alone.
+    const taken = { current: () => Promise.resolve({ ok: true }) }
+    internals.installLegacyHostPathOpener(
+      {
+        inject: (_names, callback) => callback({ remote: { session: { openWorkspacePath: () => { throw new Error('should not bind') } } } }),
+      },
+      taken,
+    )
+    assert.notEqual(taken.current, undefined)
+    assert.deepEqual(await taken.current('D:\\a\\b.html'), { ok: true })
   })
 
   it('turns a carrier rejection into a failure result instead of a bare rejection', async () => {
@@ -482,8 +513,8 @@ describe('local-file link opening', () => {
       {
         inject: (names, callback) => callback({
           remote: {
-            session: {
-              openWorkspacePath() {
+            desktopFiles: {
+              open() {
                 throw new Error('carrier down')
               },
             },
@@ -1290,13 +1321,15 @@ describe('terminal keepMounted supplement', () => {
 
     client.apply(ctx)
 
-    // Four scoped bindings now exist: the terminal tab registry, the Session
-    // Remote that opens local-file links, the workspace-files Remote that
+    // Five scoped bindings now exist: the terminal tab registry, the
+    // desktopFiles Remote that opens local-file links on 0.3, the legacy
+    // Session Remote that did so on 0.2.x, the workspace-files Remote that
     // pre-checks them, and DSH's context-menu service that supplies the
     // right-click file menu. Each namespace is bound on its own so a missing one
     // cannot wedge the whole fiber.
     assert.deepEqual(ctx.injectedServices, [
       ['sidebarRightTabs'],
+      ['remote', 'remote.desktopFiles'],
       ['remote', 'remote.session'],
       ['remote', 'remote.workspaceFiles'],
       ['contextMenus'],

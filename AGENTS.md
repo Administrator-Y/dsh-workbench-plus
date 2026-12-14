@@ -23,14 +23,14 @@
 | `lib/client.js` | Client 半 | **手写** `window.__ModuleLoader__` bundle，无构建步骤 |
 | `locale/` | 卡片文案 | zh/en JSON |
 | `cordis.patch.yml` | bundle patch | `id` 必须与 `package.json name`、client bundle `id` 三者一致 |
-| `test/` | `node:test` 单测 | 当前 217 条，必须保持全绿 |
+| `test/` | `node:test` 单测 | 当前 218 条，必须保持全绿 |
 | `docs/` | 设计与审计文档 | 索引见 `docs/README.md` |
 
 ## 常用命令
 
 ```powershell
 cd D:\dshplugin\dsh-workbench-plus
-npm test          # node --test test/shells.test.mjs test/client.test.mjs test/statusbar.test.mjs test/skill.test.mjs（217 条）
+npm test          # node --test test/shells.test.mjs test/client.test.mjs test/statusbar.test.mjs test/skill.test.mjs（218 条）
 npm run check     # node --check 四个 lib 文件
 ```
 
@@ -48,6 +48,7 @@ npm run check     # node --check 四个 lib 文件
 
 **关键约束**：
 
+- **DSH 0.3 把打开本地文件的 Remote 从 `session.openWorkspacePath` 换成了 `remote.desktopFiles.open({ path, action: "open" })`**（`dsh-api-workspace-files/src/desktop-files.ts` 的 `@Remote open`）。两个面都在不同命名空间上，一个宿主只会有其中一个：`installHostPathOpener` 绑 0.3 的新面，`installLegacyHostPathOpener` 只在槽还空着时绑 0.2.x 的旧面。返回值形状一致（`{ ok, error }`），调用方无需分支。0.3 上新面会自己做 `verifyDesktopPath`（把路径映射回 Host 并比对），所以缺文件的判定仍由 Host 给。
 - 只劫持 **plain primary click**；带 Ctrl/Cmd/Shift/Alt 或非左键一律放行，保留浏览器原生「新标签打开」语义。
 - `NATIVE_LINK_SCHEMES` 里的协议（http/https/mailto/tel/javascript/vbscript/data/blob/dsh-resource/dsh-app）一律不碰。
 - **拿不到 Host opener 时不要 claim**：claim 了却没有后备动作，就会把「没反应」升级成「没反应，而且原生行为也被吞了」。
