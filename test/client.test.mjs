@@ -475,7 +475,11 @@ describe('local-file link opening', () => {
     // The opener returns the whole RemoteResult so the caller can read the
     // failure code, instead of collapsing it to a boolean.
     assert.deepEqual(await slot.current('D:\\a\\b.html'), { ok: true })
-    assert.deepEqual(calls, [{ path: 'D:\\a\\b.html', action: 'open' }])
+    // `action` must be omitted: `'reveal'` is its only legal value, and anything
+    // else is refused by the gateway, which reads as "the host could not open
+    // this path" — the left click that silently stopped working on 0.3.
+    assert.deepEqual(calls, [{ path: 'D:\\a\\b.html' }])
+    assert.equal('action' in calls[0], false, 'the default application means no action field')
   })
 
   it('falls back to the 0.2.x Session Remote only when desktopFiles is absent', async () => {
