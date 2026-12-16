@@ -32,6 +32,7 @@
 
 ```powershell
 cd D:\dshplugin\dsh-workbench-plus
+npm ci            # 只安装本地测试依赖 @deepseek-ai/schemastery → test/stubs/schemastery（干净 clone / CI 必跑）
 npm test          # node --test test/shells.test.mjs test/client.test.mjs test/statusbar.test.mjs test/skill.test.mjs（234 条）
 npm run test:ui   # node scripts/ui-layout-check.mjs —— headless Chrome 真实浏览器布局/配色回归（110 项断言，需本机 Chrome/Chromium/Edge，可用 WBP_CHROME_PATH 覆盖）
 npm run verify:pack # node scripts/verify-pack.mjs —— npm pack 内容白名单 + 干净目录安装 tgz（不发布）
@@ -194,4 +195,5 @@ export const inject = ['skills']            // ❌ 整个插件会卡死
 - **单测不启动浏览器**：使用假 DOM / 假 React（`test/client.test.mjs` 内的 helpers 或 `test/statusbar.test.mjs` 顶部的假 React）；组件 effect 逻辑通过抽出的纯函数 + 假调度器来测（`installPopoverPlacementFollower`、`popoverShouldShow`、`samePopoverPlacement`、`barPopoverPlacement`），源码接线再用正则断言防漏接。
 - **CSS / 布局 / 配色回归必须走真实浏览器**：`npm run test:ui`（`scripts/ui-layout-check.mjs`）用本机 Chrome / Chromium / Edge 无头模式运行 `test/fixtures/ui/` 夹具，读取真实 `BAR_CSS`；目前 110 项断言，覆盖：宽 footer 无 cost-meter（filled、glyph）、有 cost-meter、折叠 rail、五种配色对 chips / 弹层行点 / 折叠窄条的传播、glyph 弹层小点与转圈。它是 0.9.19 行点不跟配色、0.9.20 footer 被挤压两起 CSS-only 回归的守卫。夹具来源：`dsh-footer.css`（第一方 0.3 `SidebarRoot.module.css` 布局摘录）、`footer-peers.css`（本机 ds-harness-remote 0.6.11 / dsh-agent-arena 1.20.2 的 footer 入口布局摘录）、`cost-meter-wrap.css`（dsh-cost-meter 1.9.117 的 outlet 换行规则）、`theme-tokens.css`（代表性令牌）、`layout-checks.js`（在页面内取 computed style / 几何并返回报告）。**不要改成截图/像素对比**：只断言结构、几何与 computed style，避免字体与平台差异；**不要用假 DOM 或只 grep CSS 代替它**。调试：`node scripts/ui-layout-check.mjs --verbose`（全部指标）、`--screenshot <path>`（保真预览）、`--keep`（保留临时 harness）；`WBP_CHROME_PATH` / `CHROME_PATH` 可覆盖浏览器路径。CI：`.github/workflows/ci.yml` 在 ubuntu-latest 上跑 check → test → 确认真实 Chrome/Chromium + 安装 `fonts-noto-cjk`（标签宽度断言需要 CJK 字体）→ test:ui → verify:pack。改 footer/配色 CSS 后若 `test:ui` 报 fixture 过期，先核对上面的来源版本再更新夹具；用「把修复改回旧写法 → test:ui 必须变红」验证断言有效（0.9.20 的 footer 规则禁掉、0.9.19 的行点改回固定令牌，都会让 test:ui 失败）。
 - **发布前打包校验**：`npm run verify:pack`（`scripts/verify-pack.mjs`）真实 `npm pack` 到临时目录，检查 `files` 白名单（必需文件齐全、test/scripts/assets 不混入、`screenshots.json` 不进 npm 包），再把 tgz 干净安装到临时项目并核对版本与客户端标志代码；不发布、不写仓库。CI 同样跑它。
+- **`npm ci` 是干净 clone / CI 的前置**：`lib/config.js` 在运行时 import `@deepseek-ai/schemastery`（只有 DSH 宿主才带真实包），单测用 `test/stubs/schemastery` 的本地替身；`package.json` 的 `devDependencies` 指向 `file:test/stubs/schemastery`，`package-lock.json` 已提交。别依赖手工复制进 `node_modules` 的副本，否则本地绿、GitHub Actions 首次 `npm test` 会报 `ERR_MODULE_NOT_FOUND`（0.9.22 真实踩过）。CI 第一步 `npm ci --no-audit --no-fund` 只装这个本地依赖；不要把 stub 放进 `files` 或发布到 npm。
 - **测试必须与宿主机隔离**：`lib/shells.js` 里 `programFilesRoots(env)` 是唯一的 Program Files 根来源；不要重新写死 `'C:\Program Files'`。曾经因为写死回退，桩环境的测试会扫到真机装的 PowerShell 7，导致 2 条用例在装了 PS7 的机器上必红。

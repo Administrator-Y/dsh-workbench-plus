@@ -27,6 +27,7 @@
 - **真实浏览器布局回归**：新增 `npm run test:ui`（headless Chrome / Chromium，110 项断言），覆盖无 / 有 dsh-cost-meter 的 footer、折叠 rail、五种配色对 chips / 弹层行点 / rail 的传播，以及 glyph 样式的行标记；0.9.19 与 0.9.20 的 CSS-only 回归均有对应的变异验证。
 - **GitHub Actions CI**（`.github/workflows/ci.yml`）：语法检查 → 单测 → 真实浏览器布局回归 → 打包校验。
 - **`npm run verify:pack`**：真实 `npm pack` 检查文件白名单，并把 tgz 干净安装到临时项目验证版本与关键代码（只校验，不发布、不写仓库）。
+- **CI 干净环境依赖修正**：`lib/config.js` 依赖的 `@deepseek-ai/schemastery` 只有 DSH 宿主提供，单测用 `test/stubs/schemastery` 替身；现以 `file:` devDependency 登记并提交 `package-lock.json`，CI 先 `npm ci`，不再依赖手工放进 `node_modules` 的副本。
 
 ---
 

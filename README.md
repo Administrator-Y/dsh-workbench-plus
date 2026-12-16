@@ -256,6 +256,7 @@ No build step; `lib/client.js` is a hand-written bundle in DSH's ModuleLoader fo
 
 ```powershell
 cd <插件目录>
+npm ci              # installs only the local test stub for @deepseek-ai/schemastery
 npm test            # 234 Node unit tests (fake DOM, no browser)
 npm run test:ui     # 110 real-browser layout / palette checks (headless Chrome/Chromium/Edge)
 npm run verify:pack # tarball contents + clean-install verification (does not publish)
