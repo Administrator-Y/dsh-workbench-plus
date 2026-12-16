@@ -130,8 +130,8 @@ when the link can be tied to a Session; otherwise the opener's own verdict stand
 
 Switches live in **Settings → Workbench Plus**: the four dimensions, a master switch, the pulse animation, and the **appearance**:
 
-- **Style**: outlined / solid lead / minimal dots / gradient glow
-- **Colours**: default / cool / muted / high contrast
+- **Style**: outlined / solid lead / minimal dots / gradient glow / icon + number (the stock dot and spinner with a count, no chip)
+- **Colours**: DSH native (default) / classic / cool / muted / high contrast
 - **Corners**: pill / soft / square
 - **Solid emphasis**: applies to the solid lead and gradient styles
 

@@ -10,7 +10,7 @@
 1. **Shell 自动识别**：探测 PowerShell 7 / Git Bash / MSYS2 / Cygwin / Nushell / WSL，追加到「新建终端」菜单，保留 DSH 原有项与顺序。
 2. **右侧栏停靠**：只做「右侧 / 底部」两种停靠，底部只铺对话区底部、左侧栏保持整列高度。
 3. **本地链接打开**：Markdown 里的 `file:///…` 链接点一下就打开——侧栏能渲染的格式（md/txt/代码/图片/pdf）走**侧栏预览**，其余交给系统默认程序；右键弹出 DSH 原生文件菜单。
-4. **会话状态条**：侧栏底部按「待确认 / 未读 / 运行中 / 今日」汇总会话，有内容才显示、每个 chip 固定语义色，点开跨工作区列出命中行、点击直达；设置页在「设置 → 工作台增强」，含外观（4 样式 × 4 配色 × 3 圆角）。
+4. **会话状态条**：侧栏底部按「待确认 / 未读 / 运行中 / 今日」汇总会话，有内容才显示、每个 chip 固定语义色，点开跨工作区列出命中行、点击直达；设置页在「设置 → 工作台增强」，含外观（5 样式 × 5 配色 × 3 圆角）。
 
 ## 目录结构
 
@@ -23,14 +23,14 @@
 | `lib/client.js` | Client 半 | **手写** `window.__ModuleLoader__` bundle，无构建步骤 |
 | `locale/` | 卡片文案 | zh/en JSON |
 | `cordis.patch.yml` | bundle patch | `id` 必须与 `package.json name`、client bundle `id` 三者一致 |
-| `test/` | `node:test` 单测 | 当前 218 条，必须保持全绿 |
+| `test/` | `node:test` 单测 | 当前 224 条，必须保持全绿 |
 | `docs/` | 设计与审计文档 | 索引见 `docs/README.md` |
 
 ## 常用命令
 
 ```powershell
 cd D:\dshplugin\dsh-workbench-plus
-npm test          # node --test test/shells.test.mjs test/client.test.mjs test/statusbar.test.mjs test/skill.test.mjs（218 条）
+npm test          # node --test test/shells.test.mjs test/client.test.mjs test/statusbar.test.mjs test/skill.test.mjs（224 条）
 npm run check     # node --check 四个 lib 文件
 ```
 
@@ -71,7 +71,7 @@ props.useSessionStatus(state => state) // Map<id, {running, pendingInteraction, 
 
 **「未读」是两个来源的并集**：`status.completionUnread === true`，**或** `updatedAt` 大于本地记录的 `lastSeen`。前者只管「跑完时你不在这个会话」，后台排队、子代理结算、其它窗口改动都只移动 `updatedAt` 而不置标志，所以要靠后者补。`lastSeen` 存 localStorage（`dsh.workbench-plus.seen.v1`，上限 400 条），**首次见到的会话只建基线**，否则新装当天会满屏未读。
 
-**醒目度**：**每个 chip 固定自己的语义色**（待确认橙 / 未读紫 / 运行中蓝），互不影响；计数是实心胶囊而不是灰色小字 —— 这正是原参考实现的问题（灰色数字被旁边的状态灯盖过）。0.4.x 曾用「整条跟随最强一档」的做法，已废弃：关掉某个开关后整条会变色，用户无法靠颜色记忆含义。`hideZero` 不是用户开关：计数为 0 的 chip 一律不渲染，全 0 时整条不渲染，避免在侧栏底部留一行永久噪音。
+**醒目度**：**每个 chip 固定自己的语义色**（默认 `native` 配色：待确认橙 / 未读绿 / 运行中灰，与第一方 StateDot 的 warn-primary / success-primary / label-tertiary 一致；其余四套预设保持各自色值），互不影响；计数是实心胶囊而不是灰色小字 —— 这正是原参考实现的问题（灰色数字被旁边的状态灯盖过）。0.4.x 曾用「整条跟随最强一档」的做法，已废弃：关掉某个开关后整条会变色，用户无法靠颜色记忆含义。`hideZero` 不是用户开关：计数为 0 的 chip 一律不渲染，全 0 时整条不渲染，避免在侧栏底部留一行永久噪音。
 
 **设置**：`settings.section` + `settings.section.icon`（都是 list 型）。开关存 `dsh.workbench-plus.v1` 的 `statusBar` 字段，与既有的 `position` / `height` 同一个对象；`normalizeStatusBar` 给缺失字段补默认值，所以旧存档升级不需要迁移。`today` 默认 **off**（批量计数，不催人）；`pulse` 默认 **on**，但 `prefers-reduced-motion` 下自动关闭。
 
@@ -89,7 +89,7 @@ props.useSessionStatus(state => state) // Map<id, {running, pendingInteraction, 
 - 预览时机下即使三个 hook 都不存在也要能渲染（样例数据不需要宿主），这是唯一允许绕过 hook 检查的路径。
 - **真实数据永远优先**：一旦 `hasRealAttention()` 判定真实数据里出现待确认/未读/运行中，立即自动关掉预览（并回写开关），绝不把真实提醒遮在示例后面。`today` 不参与判定——它几乎总是非零，会让预览一开就退。
 - 设置页读取走 `getSettings()` **而不是 `props.settings`**：注册注入的是 reader 函数，直接读属性会让开关永远停在默认值（已修，见 0.4.1）。
-- **外观系统（0.5.0）**：四套样式（`solid` 白底细边 / `filled` 实心强调 / `dots` 极简圆点 / `gradient` 渐变柔光）× 四套配色（`default` / `cool` / `soft` / `strong`）× 三种圆角（`pill` / `small` / `square`），全部由 `data-style` / `data-palette` / `data-radius` / `data-solid` 四个属性驱动，改设置只换属性不重注册。**每个 chip 的颜色是固定的**（`--wbp-c` 由 `data-chip` 决定），不再有整条跟随最高优先级的 tone —— 那是 0.4.x 的行为，会导致"关掉某个开关后整条变色"，用户无法记忆颜色含义。配色变量（`--wbp-a` / `--wbp-u` / `--wbp-r` 及其 `-soft` 变体）定义在 `.wbp-bar` 上，`default` 配色就是基础规则本身，所以它没有 `data-palette="default"` 选择器（测试已按此断言）。新增样式/配色/圆角必须同步：`BAR_STYLES` / `BAR_PALETTES` / `BAR_RADII` 常量、`normalizeStatusBar` 的白名单、CSS 规则、以及 `PALETTE_SWATCHES` 的三色预览。
+- **外观系统（0.5.0）**：五套样式（`solid` 白底细边 / `filled` 实心强调 / `dots` 极简圆点 / `gradient` 渐变柔光 / `glyph` 仅图标和数字）× 五套配色（`native` / `default` / `cool` / `soft` / `strong`）× 三种圆角（`pill` / `small` / `square`），全部由 `data-style` / `data-palette` / `data-radius` / `data-solid` 四个属性驱动，改设置只换属性不重注册。**每个 chip 的颜色是固定的**（`--wbp-c` 由 `data-chip` 决定），不再有整条跟随最高优先级的 tone —— 那是 0.4.x 的行为，会导致"关掉某个开关后整条变色"，用户无法记忆颜色含义。`native` 是 0.9.15 新增的默认配色，三个令牌与第一方 StateDot 一致（待确认 `state-warn-primary`、未读 `state-success-primary`、运行中 `label-tertiary`，随主题解析）；`default` / `cool` / `soft` / `strong` 四套预设的色值**保持原样**，所以升级后用户已选的配色不会变 —— 不要改这些旧色值，要改只能改 `native`。旧 `default` 的键名不变、只把显示名从「默认」改成「经典（Classic）」，所以升级前选了「默认」的用户存的值仍是 `default`，界面上看到新名字、颜色不变。`default` 配色仍是基础 `.wbp-bar` 规则本身，所以它没有 `data-palette="default"` 选择器（测试已按此断言）；`native` 有独立的 `[data-palette="native"]` 规则。`glyph` 样式（0.9.16）放在「外观」tab 的「样式」组里而不是圆角（0.9.18 起 tab 叫「会话状态条」、组叫「样式」，避免两个标题都叫「外观样式」）：chip 不画容器与文字，只显示 `.wbp-glyph` 图标（小点 = StateDot 10px 槽 / 6px 核心；运行中 = 复刻的 OngoingLoader 14px 转圈，`.wbp-glyphRotor` / `.wbp-glyphArc`，`prefers-reduced-motion` 下停）加数字；图标和数字取 `--wbp-c`（跟随配色）。选中 `glyph` 时圆角组通过 `choiceGroup(..., disabled)` 置灰并显示 `settingRadiusOff` 提示，已存的 `radius` 值保留、切回其他样式恢复。新增样式/配色/圆角必须同步：`BAR_STYLES` / `BAR_PALETTES` / `BAR_RADII` 常量、`normalizeStatusBar` 的白名单、CSS 规则、以及 `PALETTE_SWATCHES` 的三色预览。
 - **不要用 `bg-layer-1/2/3` 或 `bg-base` 画控件底色**：浅色主题下这四个令牌**全部解析成纯白** `rgb(255,255,255)`，画在白色设置卡片上就是"开关消失"。关闭态的开关轨道用 `state-idle-primary`（浅色 `rgb(212,212,212)` / 深色深灰），计数胶囊用 `interactive-bg-active`，说明块用 `interactive-bg-hover`。只有弹层可以用 `bg-layer-1`，因为它同时有边框和阴影把边界画出来。这个坑真实发生过一次（0.4.1 的开关在浅色下完全不可见，用户以为功能没做），已有回归用例 `never paints a control with a background that equals the card in light mode` 守着。
 
 ## 预览分级（第三块能力的补充）

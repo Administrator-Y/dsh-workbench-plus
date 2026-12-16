@@ -72,7 +72,7 @@ describe('pure layout helpers', () => {
   })
 
   it('normalizes stored preferences and tolerates bad values', () => {
-    const bar = { enabled: true, awaiting: true, unread: true, running: true, today: false, pulse: true, style: 'filled', palette: 'default', radius: 'pill', solid: true }
+    const bar = { enabled: true, awaiting: true, unread: true, running: true, today: false, pulse: true, style: 'filled', palette: 'native', radius: 'pill', solid: true }
     const om = internals.defaultOpenMode()
     assert.deepEqual(internals.normalizePrefs({ position: 'bottom', height: '420' }), {
       position: 'bottom',
@@ -132,7 +132,7 @@ describe('pure layout helpers', () => {
     }
   })
   it('reads and writes preferences without throwing on storage failure', () => {
-    const bar = { enabled: true, awaiting: true, unread: true, running: true, today: false, pulse: true, style: 'filled', palette: 'default', radius: 'pill', solid: true }
+    const bar = { enabled: true, awaiting: true, unread: true, running: true, today: false, pulse: true, style: 'filled', palette: 'native', radius: 'pill', solid: true }
     const om = internals.defaultOpenMode()
     const map = new Map()
     const storage = {

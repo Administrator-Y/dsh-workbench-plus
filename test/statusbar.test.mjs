@@ -87,7 +87,7 @@ const DEFAULTS = {
   today: false,
   pulse: true,
   style: 'filled',
-  palette: 'default',
+  palette: 'native',
   radius: 'pill',
   solid: true,
 }
@@ -618,13 +618,48 @@ describe('status bar styles', () => {
     assert.match(internals.BAR_CSS, /data-style="filled"\]\[data-solid="false"\]/u)
     assert.match(internals.BAR_CSS, /data-style="gradient"\]\[data-solid="false"\]/u)
   })
+
+  it('adds the icon + number style as a fifth look, disabled corners included', () => {
+    // The fifth look replaces the chip surface with the stock StateDot icon plus
+    // the number. It lives in Appearance (like the other four looks); corners
+    // stay a pure radius control and are greyed out while this look is active.
+    assert.ok(internals.BAR_STYLES.includes('glyph'), 'glyph is a real style value')
+    assert.equal(internals.normalizeStatusBar({ style: 'glyph' }).style, 'glyph')
+    // The chosen radius is kept, so switching back restores it.
+    assert.equal(internals.normalizeStatusBar({ style: 'glyph', radius: 'square' }).radius, 'square')
+    assert.match(internals.BAR_CSS, /\.wbp-bar\[data-style="glyph"\] \.wbp-chip \{/u, 'glyph rule exists')
+    assert.match(internals.BAR_CSS, /\.wbp-bar\[data-style="glyph"\] \.wbp-chip \.wbp-chipLabel \{ display: none; \}/u, 'label hidden')
+    assert.match(internals.BAR_CSS, /\.wbp-glyph \{ display: none; \}/u, 'glyph icon hidden in other styles')
+    assert.match(internals.BAR_CSS, /\.wbp-bar\[data-style="glyph"\] \.wbp-glyph::after \{/u, 'stock dot core drawn by the icon span')
+    assert.match(internals.BAR_CSS, /\.wbp-bar\[data-style="glyph"\] \.wbp-glyph\[data-glyph="running"\] \{ width: 14px; height: 14px; \}/u, 'running spinner uses the 14px OngoingLoader size')
+    assert.match(internals.BAR_CSS, /@keyframes wbp-glyph-rotate/u, 'spinner rotates')
+    assert.match(internals.BAR_CSS, /@keyframes wbp-glyph-breathe-left/u, 'spinner arcs breathe')
+    // Reduced motion must stop the spinner too.
+    const reduceBlock = internals.BAR_CSS.slice(internals.BAR_CSS.indexOf('@media (prefers-reduced-motion: reduce)'))
+    assert.match(reduceBlock, /\.wbp-glyphRotor, \.wbp-glyphArc \{ animation: none; \}/u, 'spinner obeys reduced motion')
+    // Copy in both locales, and the corner-off note.
+    for (const dict of [internals.zh, internals.en]) {
+      assert.ok(dict['style.glyph'], 'style label exists')
+      assert.ok(dict.settingRadiusOff, 'corner-off note exists')
+    }
+  })
+
+  it('greys the corner group out while the icon + number style is active', () => {
+    // The corners are meaningless without a container; keep the control in place
+    // (so the group does not move around) but disable it and explain why. The
+    // glyph option is the fifth entry of the Appearance choices.
+    const source = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
+    assert.match(source, /\{ key: "glyph", labelKey: "style\.glyph" \},/u, 'fifth style option present')
+    assert.match(source, /"radius", settings\.style === "glyph"\)/u, 'corner group disabled in glyph mode')
+    assert.match(source, /translate\(t, "settingRadiusOff"\)/u, 'the reason is shown')
+  })
 })
 
 describe('appearance settings', () => {
   it('defaults to the recommended look', () => {
     const bar = internals.defaultStatusBar()
     assert.equal(bar.style, 'filled')
-    assert.equal(bar.palette, 'default')
+    assert.equal(bar.palette, 'native')
     assert.equal(bar.radius, 'pill')
     assert.equal(bar.solid, true)
   })
@@ -672,8 +707,63 @@ describe('appearance settings', () => {
       const swatch = internals.PALETTE_SWATCHES[palette]
       assert.ok(Array.isArray(swatch), `${palette} swatch missing`)
       assert.equal(swatch.length, 3, `${palette} must show three colours`)
-      for (const colour of swatch) assert.match(colour, /^#[0-9a-f]{6}$/iu)
+      for (const colour of swatch) {
+        // The native palette follows the theme, so its swatch names design
+        // tokens; the other presets freeze one theme's hex values.
+        assert.match(colour, /^(#[0-9a-f]{6}|var\(--dsw-alias-[a-z0-9-]+\))$/iu)
+      }
     }
+  })
+
+  it('keeps the existing palettes intact and only adds native as the new default', () => {
+    // Users who already picked a palette must keep exactly the colours they
+    // had: "default" and the three named presets are untouched, and the new
+    // "native" palette is a separate key. The default flips to native only for
+    // people who never chose one.
+    assert.ok(internals.BAR_PALETTES.includes('native'), 'native palette is offered')
+    assert.equal(internals.defaultStatusBar().palette, 'native', 'native is the new default')
+    // A stored old choice is still allowed and stays what it was.
+    for (const old of ['default', 'cool', 'soft', 'strong']) {
+      assert.equal(internals.normalizeStatusBar({ palette: old }).palette, old, `${old} survives an upgrade`)
+    }
+    // The four pre-existing palettes keep their old colour tokens.
+    const bases = [...internals.BAR_CSS.matchAll(/\.wbp-bar \{([\s\S]*?)\}/gu)].map((m) => m[1])
+    const paletteBase = bases.find((body) => body.includes('--wbp-a:'))
+    assert.match(paletteBase, /--wbp-u:\s*var\(--dsw-alias-state-done-primary\)/u, 'default keeps the old unread colour')
+    assert.match(paletteBase, /--wbp-r:\s*var\(--dsw-alias-state-business-primary\)/u, 'default keeps the old running colour')
+    for (const preset of ['cool', 'soft', 'strong']) {
+      const block = internals.BAR_CSS.match(new RegExp(`\\.wbp-bar\\[data-palette="${preset}"\\] \\{([\\s\\S]*?)\\}`, 'u'))
+      assert.notEqual(block, null, `${preset} block exists`)
+      assert.match(block[1], /--wbp-a:\s*#[0-9a-f]{6}/iu, `${preset} keeps its fixed hex`)
+    }
+  })
+
+  it('paints the native palette with the same tokens the stock StateDot uses', () => {
+    const block = internals.BAR_CSS.match(/\.wbp-bar\[data-palette="native"\] \{([\s\S]*?)\}/u)
+    assert.notEqual(block, null, 'native palette rule exists')
+    assert.match(block[1], /--wbp-a:\s*var\(--dsw-alias-state-warn-primary\)/u, 'awaiting is warn-primary')
+    assert.match(block[1], /--wbp-u:\s*var\(--dsw-alias-state-success-primary\)/u, 'unread is success-primary')
+    assert.match(block[1], /--wbp-r:\s*var\(--dsw-alias-label-tertiary\)/u, 'running is label-tertiary')
+    // The swatch names the same tokens so it tracks the theme too.
+    assert.deepEqual(internals.PALETTE_SWATCHES.native, [
+      'var(--dsw-alias-state-warn-primary)',
+      'var(--dsw-alias-state-success-primary)',
+      'var(--dsw-alias-label-tertiary)',
+    ])
+    assert.ok(internals.zh['palette.native'], 'zh label exists')
+    assert.ok(internals.en['palette.native'], 'en label exists')
+  })
+
+  it('renames the old default palette without changing its saved value', () => {
+    // "Default" would now be ambiguous: the new default is "DSH native". The
+    // old default keeps its key (`default`) so a saved choice survives, but
+    // the label reads "Classic" / "经典" — including for users who had picked
+    // it before the upgrade.
+    assert.equal(internals.zh['palette.default'], '经典')
+    assert.equal(internals.en['palette.default'], 'Classic')
+    assert.equal(internals.zh['palette.native'], 'DSH 原生')
+    assert.equal(internals.en['palette.native'], 'DSH native')
+    assert.equal(internals.normalizeStatusBar({ palette: 'default' }).palette, 'default', 'stored value stays default')
   })
 })
 
@@ -981,6 +1071,19 @@ describe('settings tabs', () => {
       assert.ok(dict.tabAppearance.length > 0)
       assert.ok(dict.tabFiles.length > 0)
     }
+  })
+
+  it('does not repeat the tab title as the first group heading', () => {
+    // The tab strip sits directly above the first section heading. When both read
+    // "外观样式" / "Appearance" the page looks like it lost its first heading.
+    // The tab names the capability (会话状态条 / Status bar); the group names the
+    // look (样式 / Style).
+    assert.notEqual(internals.zh.tabAppearance, internals.zh.settingStyle, 'zh tab and group titles differ')
+    assert.notEqual(internals.en.tabAppearance, internals.en.settingStyle, 'en tab and group titles differ')
+    assert.equal(internals.zh.tabAppearance, '会话状态条')
+    assert.equal(internals.zh.settingStyle, '样式')
+    assert.equal(internals.en.tabAppearance, 'Status bar')
+    assert.equal(internals.en.settingStyle, 'Style')
   })
 
   it("explains both halves of the local-file switch, and that it is immediate", () => {
