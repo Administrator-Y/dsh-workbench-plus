@@ -424,10 +424,20 @@ describe('relative time labels', () => {
 })
 
 describe('status bar styles', () => {
-  it('scopes its rules to its own root, never the shared slot outlet', () => {
+  it('scopes its rules to its own root, except the guarded footer wrap rule', () => {
     // The footer slot is a shared list: styling the outlet would restyle other
-    // plugins' entries, which is why every selector starts at .wbp-.
-    assert.doesNotMatch(internals.BAR_CSS, /\[data-slot="sidebar\.footer\.action"\]/u)
+    // plugins' entries, which is why every selector starts at .wbp- with one
+    // documented exception. DSH 0.3's `.footerActions` is a non-wrapping row,
+    // and cost-meter is the only thing that makes the outlet wrap — only while
+    // its own card is mounted. Without it this 100%-wide bar is squeezed beside
+    // Remote / arena. The single `:has(> [data-slot-item] > .wbp-bar)` rule puts
+    // the wrapping layout back while our wide bar exists; it may only touch the
+    // outlet's flex flow, never colours / boxes / typography of other entries.
+    const outletRules = [...internals.BAR_CSS.matchAll(/\[data-slot="sidebar\.footer\.action"\][^{]*\{[^}]*\}/gu)].map((m) => m[0])
+    assert.equal(outletRules.length, 1, 'only the guarded wrap rule may mention the shared outlet')
+    assert.match(outletRules[0], /^\[data-slot="sidebar\.footer\.action"\]:has\(> \[data-slot-item\] > \.wbp-bar\) \{/u)
+    assert.doesNotMatch(outletRules[0], /color|background|border|font|shadow|margin|padding/iu)
+    assert.match(outletRules[0], /flex-wrap:\s*wrap/u)
     assert.match(internals.BAR_CSS, /^\.wbp-bar \{/mu)
   })
 
@@ -676,6 +686,28 @@ describe('status bar styles', () => {
     assert.match(pop, /"data-palette": settings\.palette/u, 'popover carries the active palette')
     assert.match(source, /settings\.style === "glyph" && entry\.row\.dot === "ongoing"/u, 'running rows switch to the spinner in glyph mode')
     assert.match(source, /data-style": settings\.style,\s*\n\s*"data-palette": settings\.palette,\s*\n\s*"data-solid": settings\.solid/u, 'collapsed rail carries the same settings')
+  })
+
+  it('restores a wrapping footer row while the status bar is mounted', () => {
+    // First-party `.footerActions` is a single non-wrapping flex row. cost-meter
+    // turns the shared footer outlet into a wrapping container, but only while
+    // its own card is mounted; without cost-meter our 100%-wide bar shrinks into
+    // the leftover space (chips wrap vertically, Remote collapses to an icon).
+    // The guarded :has() rule restores wrapping only for our wide bar.
+    const rule = internals.BAR_CSS.match(/\[data-slot="sidebar\.footer\.action"\]:has\(> \[data-slot-item\] > \.wbp-bar\) \{([^}]*)\}/u)
+    assert.notEqual(rule, null, 'guarded footer wrap rule exists')
+    assert.match(rule[1], /display: flex !important;/u, 'beats the outlet inline display: contents')
+    assert.match(rule[1], /flex: 1 1 auto;/u)
+    assert.match(rule[1], /min-width: 0;/u)
+    assert.match(rule[1], /flex-wrap: wrap;/u, 'siblings may wrap onto their own rows')
+    assert.match(rule[1], /align-content: flex-start;/u)
+    // Only our wide bar arms the rule; the collapsed rail must not.
+    const guards = [...internals.BAR_CSS.matchAll(/\[data-slot="sidebar\.footer\.action"\][^{]*\{/gu)].map((m) => m[0])
+    assert.equal(guards.length, 1, 'exactly one rule may touch the shared outlet')
+    assert.match(guards[0], /> \.wbp-bar\)/u)
+    assert.doesNotMatch(guards[0], /wbp-rail/u)
+    // It changes flex flow only — no colours, fonts or box metrics for siblings.
+    assert.doesNotMatch(rule[1], /color|background|font|padding|margin|border|height:/u)
   })
 })
 

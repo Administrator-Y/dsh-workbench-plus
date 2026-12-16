@@ -23,14 +23,14 @@
 | `lib/client.js` | Client 半 | **手写** `window.__ModuleLoader__` bundle，无构建步骤 |
 | `locale/` | 卡片文案 | zh/en JSON |
 | `cordis.patch.yml` | bundle patch | `id` 必须与 `package.json name`、client bundle `id` 三者一致 |
-| `test/` | `node:test` 单测 | 当前 225 条，必须保持全绿 |
+| `test/` | `node:test` 单测 | 当前 226 条，必须保持全绿 |
 | `docs/` | 设计与审计文档 | 索引见 `docs/README.md` |
 
 ## 常用命令
 
 ```powershell
 cd D:\dshplugin\dsh-workbench-plus
-npm test          # node --test test/shells.test.mjs test/client.test.mjs test/statusbar.test.mjs test/skill.test.mjs（225 条）
+npm test          # node --test test/shells.test.mjs test/client.test.mjs test/statusbar.test.mjs test/skill.test.mjs（226 条）
 npm run check     # node --check 四个 lib 文件
 ```
 
@@ -77,7 +77,7 @@ props.useSessionStatus(state => state) // Map<id, {running, pendingInteraction, 
 
 **关键约束**：
 
-- **不要给 `[data-slot="sidebar.footer.action"]` 写样式**：那是共享出口，会连带改动同插槽其他插件的条目（参考实现在这里用了 `!important`）。所有选择器必须以 `.wbp-` 开头。
+- **不要给 `[data-slot="sidebar.footer.action"]` 写样式**：那是共享出口，会连带改动同插槽其他插件的条目（参考实现在这里用了 `!important`）。所有选择器必须以 `.wbp-` 开头。**唯一例外（0.9.20）**：DSH 0.3 的第一方 `.footerActions` 是一条**不换行**的横向 flex 行（`.footerActions { display:flex }`），`ds-harness-remote`（`footer-lane.ts`）和 `dsh-agent-arena` 都按「单行 seat」契约排版（Remote 在 seat 数 >2 或宽度不够时切 36px 纯图标，Arena 宽条 `flex:0 1 auto;width:fit-content` 会被挤压截断）。`dsh-cost-meter` 的 `client.ui.js` 自带一条 `[data-slot="sidebar.footer.action"]:has(>[data-cm-sidebar-card],>[data-slot-item]>[data-cm-sidebar-card]) { display:flex!important;flex:1 1 auto;min-width:0;flex-wrap:wrap;align-content:flex-start }`，只在它自己的卡片挂载时把共享出口变成可换行容器。**禁用 cost-meter 后这条规则消失**，本插件 `.wbp-bar` 的 `width:100%` 作为 nowrap 行的 flex item 会被压到 Remote/arena 右侧剩下的宽度里（filled 样式 chips 竖排；glyph 样式还挤得下），同时 Remote 的 `footer-lane.ts` 把本插件算作第 3 个 seat 而切成纯图标、arena 被挤压截断。为此 0.9.20 加了唯一一条触碰共享出口的规则：`[data-slot="sidebar.footer.action"]:has(> [data-slot-item] > .wbp-bar) { display:flex!important; flex:1 1 auto; min-width:0; flex-wrap:wrap; align-content:flex-start; }`，只在本插件**宽条**存在时恢复换行（折叠 `.wbp-rail` 不命中），只改 flex 流，不给任何其他条目设颜色/尺寸/字体。该选择器结构已按第一方 `dsh-client-ui-slots` 的 list 出口 DOM（outlet > `[data-slot-item]` display:contents > 插件根元素）与 cost-meter 生效中的同构规则核对。**不要扩大这条规则的作用范围**（比如去掉 `:has(... > .wbp-bar)` 改成常驻），改它必须同步 `test/statusbar.test.mjs` 的回归用例（断言只有一条规则触碰共享出口且只改 flex 流）。
 - 弹层用 `position: fixed`：侧栏容器会裁掉绝对定位的子元素。
 - 三个快照 hook 任一缺失就**整条不渲染**，不是渲染空壳。
 - 状态条注册放在自己的 `try/catch` 里，失败只 `console.warn`，不影响另外三块能力。
