@@ -578,7 +578,7 @@ describe('status bar styles', () => {
         // "default" is the palette defined on the base .wbp-bar rule, so it has
         // no attribute selector of its own; what matters is that all three
         // colour keys are declared somewhere on a bare .wbp-bar rule.
-        const bases = [...internals.BAR_CSS.matchAll(/\.wbp-bar \{([\s\S]*?)\}/gu)].map((m) => m[1])
+        const bases = [...internals.BAR_CSS.matchAll(/\.wbp-bar(?:, \.wbp-rail, \.wbp-pop)? \{([\s\S]*?)\}/gu)].map((m) => m[1])
         const paletteBase = bases.find((body) => body.includes('--wbp-a:'))
         assert.notEqual(paletteBase, undefined, 'base palette rule missing')
         assert.match(paletteBase, /--wbp-a:/u)
@@ -652,6 +652,30 @@ describe('status bar styles', () => {
     assert.match(source, /\{ key: "glyph", labelKey: "style\.glyph" \},/u, 'fifth style option present')
     assert.match(source, /"radius", settings\.style === "glyph"\)/u, 'corner group disabled in glyph mode')
     assert.match(source, /translate\(t, "settingRadiusOff"\)/u, 'the reason is shown')
+  })
+
+  it('makes the popover row markers follow the chosen palette and style', () => {
+    // The list a chip opens is part of the same status bar, so its leading
+    // markers must not keep the old fixed tokens: they use the active palette
+    // variables, and in the icon + number style they show the stock dot / spinner.
+    assert.match(internals.BAR_CSS, /\.wbp-dot\[data-dot="warning"\] \{ --wbp-dot-c: var\(--wbp-a\); \}/u, 'awaiting dot uses the palette amber')
+    assert.match(internals.BAR_CSS, /\.wbp-dot\[data-dot="ongoing"\] \{ --wbp-dot-c: var\(--wbp-r\); \}/u, 'running dot uses the palette running colour')
+    assert.match(internals.BAR_CSS, /\.wbp-dot\[data-dot="done"\] \{ --wbp-dot-c: var\(--wbp-u\); \}/u, 'done / unread dot uses the palette unread colour')
+    assert.doesNotMatch(internals.BAR_CSS, /\.wbp-dot\[data-dot="(?:warning|ongoing|done)"\] \{ background:/u, 'no fixed token left on row dots')
+    // The popover is its own palette / style scope, so the list still follows
+    // the settings while it hangs off the collapsed rail.
+    assert.match(internals.BAR_CSS, /\.wbp-bar\[data-palette="native"\], \.wbp-rail\[data-palette="native"\], \.wbp-pop\[data-palette="native"\] \{/u, 'palette reaches the rail and the popover')
+    assert.match(internals.BAR_CSS, /\.wbp-pop\[data-style="glyph"\] \.wbp-dot \{ position: relative; width: 10px; height: 10px; background: transparent; \}/u, 'glyph dot uses the 10px StateDot slot')
+    assert.match(internals.BAR_CSS, /\.wbp-pop\[data-style="glyph"\] \.wbp-dot::after \{/u, 'glyph dot paints the 6px core')
+    assert.match(internals.BAR_CSS, /\.wbp-pop\[data-style="glyph"\] \.wbp-dot\[data-dot="ongoing"\] \{ width: 14px; height: 14px;/u, 'running row uses the 14px spinner slot')
+    assert.match(internals.BAR_CSS, /\.wbp-rail\[data-tone="unread"\] \.wbp-railButton \{ color: var\(--wbp-u\); \}/u, 'rail follows the unread colour')
+    assert.match(internals.BAR_CSS, /\.wbp-rail\[data-tone="running"\] \.wbp-railButton \{ color: var\(--wbp-r\); \}/u, 'rail follows the running colour')
+    const source = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
+    const pop = source.slice(source.indexOf('className: "wbp-pop"'), source.indexOf('className: "wbp-pop"') + 700)
+    assert.match(pop, /"data-style": settings\.style/u, 'popover carries the active style')
+    assert.match(pop, /"data-palette": settings\.palette/u, 'popover carries the active palette')
+    assert.match(source, /settings\.style === "glyph" && entry\.row\.dot === "ongoing"/u, 'running rows switch to the spinner in glyph mode')
+    assert.match(source, /data-style": settings\.style,\s*\n\s*"data-palette": settings\.palette,\s*\n\s*"data-solid": settings\.solid/u, 'collapsed rail carries the same settings')
   })
 })
 
@@ -727,19 +751,19 @@ describe('appearance settings', () => {
       assert.equal(internals.normalizeStatusBar({ palette: old }).palette, old, `${old} survives an upgrade`)
     }
     // The four pre-existing palettes keep their old colour tokens.
-    const bases = [...internals.BAR_CSS.matchAll(/\.wbp-bar \{([\s\S]*?)\}/gu)].map((m) => m[1])
+    const bases = [...internals.BAR_CSS.matchAll(/\.wbp-bar(?:, \.wbp-rail, \.wbp-pop)? \{([\s\S]*?)\}/gu)].map((m) => m[1])
     const paletteBase = bases.find((body) => body.includes('--wbp-a:'))
     assert.match(paletteBase, /--wbp-u:\s*var\(--dsw-alias-state-done-primary\)/u, 'default keeps the old unread colour')
     assert.match(paletteBase, /--wbp-r:\s*var\(--dsw-alias-state-business-primary\)/u, 'default keeps the old running colour')
     for (const preset of ['cool', 'soft', 'strong']) {
-      const block = internals.BAR_CSS.match(new RegExp(`\\.wbp-bar\\[data-palette="${preset}"\\] \\{([\\s\\S]*?)\\}`, 'u'))
+      const block = internals.BAR_CSS.match(new RegExp(`\\.wbp-bar\\[data-palette="${preset}"\\][^{]*\\{([\\s\\S]*?)\\}`, 'u'))
       assert.notEqual(block, null, `${preset} block exists`)
       assert.match(block[1], /--wbp-a:\s*#[0-9a-f]{6}/iu, `${preset} keeps its fixed hex`)
     }
   })
 
   it('paints the native palette with the same tokens the stock StateDot uses', () => {
-    const block = internals.BAR_CSS.match(/\.wbp-bar\[data-palette="native"\] \{([\s\S]*?)\}/u)
+    const block = internals.BAR_CSS.match(/\.wbp-bar\[data-palette="native"\][^{]*\{([\s\S]*?)\}/u)
     assert.notEqual(block, null, 'native palette rule exists')
     assert.match(block[1], /--wbp-a:\s*var\(--dsw-alias-state-warn-primary\)/u, 'awaiting is warn-primary')
     assert.match(block[1], /--wbp-u:\s*var\(--dsw-alias-state-success-primary\)/u, 'unread is success-primary')

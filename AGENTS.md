@@ -23,14 +23,14 @@
 | `lib/client.js` | Client 半 | **手写** `window.__ModuleLoader__` bundle，无构建步骤 |
 | `locale/` | 卡片文案 | zh/en JSON |
 | `cordis.patch.yml` | bundle patch | `id` 必须与 `package.json name`、client bundle `id` 三者一致 |
-| `test/` | `node:test` 单测 | 当前 224 条，必须保持全绿 |
+| `test/` | `node:test` 单测 | 当前 225 条，必须保持全绿 |
 | `docs/` | 设计与审计文档 | 索引见 `docs/README.md` |
 
 ## 常用命令
 
 ```powershell
 cd D:\dshplugin\dsh-workbench-plus
-npm test          # node --test test/shells.test.mjs test/client.test.mjs test/statusbar.test.mjs test/skill.test.mjs（224 条）
+npm test          # node --test test/shells.test.mjs test/client.test.mjs test/statusbar.test.mjs test/skill.test.mjs（225 条）
 npm run check     # node --check 四个 lib 文件
 ```
 
@@ -90,6 +90,7 @@ props.useSessionStatus(state => state) // Map<id, {running, pendingInteraction, 
 - **真实数据永远优先**：一旦 `hasRealAttention()` 判定真实数据里出现待确认/未读/运行中，立即自动关掉预览（并回写开关），绝不把真实提醒遮在示例后面。`today` 不参与判定——它几乎总是非零，会让预览一开就退。
 - 设置页读取走 `getSettings()` **而不是 `props.settings`**：注册注入的是 reader 函数，直接读属性会让开关永远停在默认值（已修，见 0.4.1）。
 - **外观系统（0.5.0）**：五套样式（`solid` 白底细边 / `filled` 实心强调 / `dots` 极简圆点 / `gradient` 渐变柔光 / `glyph` 仅图标和数字）× 五套配色（`native` / `default` / `cool` / `soft` / `strong`）× 三种圆角（`pill` / `small` / `square`），全部由 `data-style` / `data-palette` / `data-radius` / `data-solid` 四个属性驱动，改设置只换属性不重注册。**每个 chip 的颜色是固定的**（`--wbp-c` 由 `data-chip` 决定），不再有整条跟随最高优先级的 tone —— 那是 0.4.x 的行为，会导致"关掉某个开关后整条变色"，用户无法记忆颜色含义。`native` 是 0.9.15 新增的默认配色，三个令牌与第一方 StateDot 一致（待确认 `state-warn-primary`、未读 `state-success-primary`、运行中 `label-tertiary`，随主题解析）；`default` / `cool` / `soft` / `strong` 四套预设的色值**保持原样**，所以升级后用户已选的配色不会变 —— 不要改这些旧色值，要改只能改 `native`。旧 `default` 的键名不变、只把显示名从「默认」改成「经典（Classic）」，所以升级前选了「默认」的用户存的值仍是 `default`，界面上看到新名字、颜色不变。`default` 配色仍是基础 `.wbp-bar` 规则本身，所以它没有 `data-palette="default"` 选择器（测试已按此断言）；`native` 有独立的 `[data-palette="native"]` 规则。`glyph` 样式（0.9.16）放在「外观」tab 的「样式」组里而不是圆角（0.9.18 起 tab 叫「会话状态条」、组叫「样式」，避免两个标题都叫「外观样式」）：chip 不画容器与文字，只显示 `.wbp-glyph` 图标（小点 = StateDot 10px 槽 / 6px 核心；运行中 = 复刻的 OngoingLoader 14px 转圈，`.wbp-glyphRotor` / `.wbp-glyphArc`，`prefers-reduced-motion` 下停）加数字；图标和数字取 `--wbp-c`（跟随配色）。选中 `glyph` 时圆角组通过 `choiceGroup(..., disabled)` 置灰并显示 `settingRadiusOff` 提示，已存的 `radius` 值保留、切回其他样式恢复。新增样式/配色/圆角必须同步：`BAR_STYLES` / `BAR_PALETTES` / `BAR_RADII` 常量、`normalizeStatusBar` 的白名单、CSS 规则、以及 `PALETTE_SWATCHES` 的三色预览。
+- **状态条弹层的行标记跟随配色与样式（0.9.19）**：`.wbp-dot` 不再写死第一方令牌，改用 `--wbp-dot-c`（`warning` → `--wbp-a`、`ongoing` → `--wbp-r`、`done` → `--wbp-u`、`idle` → `state-idle-primary`）；`glyph` 样式下 `.wbp-pop[data-style="glyph"] .wbp-dot` 变成 10px 槽位 / 6px 核心的原生小点，`ongoing` 行渲染 14px 转圈（复用 `.wbp-glyphTrack/Rotor/Arc`，`prefers-reduced-motion` 下停）。`.wbp-pop` 与 `.wbp-rail` 各自带 `data-style` / `data-palette` / `data-solid`，配色变量规则的选择器为 `.wbp-bar, .wbp-rail, .wbp-pop` 与 `.wbp-bar[data-palette="x"], .wbp-rail[data-palette="x"], .wbp-pop[data-palette="x"]`；折叠窄条的 `data-tone` 颜色也改用 `--wbp-a/u/r`。改配色变量选择器时同步测试里的匹配正则。
 - **不要用 `bg-layer-1/2/3` 或 `bg-base` 画控件底色**：浅色主题下这四个令牌**全部解析成纯白** `rgb(255,255,255)`，画在白色设置卡片上就是"开关消失"。关闭态的开关轨道用 `state-idle-primary`（浅色 `rgb(212,212,212)` / 深色深灰），计数胶囊用 `interactive-bg-active`，说明块用 `interactive-bg-hover`。只有弹层可以用 `bg-layer-1`，因为它同时有边框和阴影把边界画出来。这个坑真实发生过一次（0.4.1 的开关在浅色下完全不可见，用户以为功能没做），已有回归用例 `never paints a control with a background that equals the card in light mode` 守着。
 
 ## 预览分级（第三块能力的补充）

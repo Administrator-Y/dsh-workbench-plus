@@ -17,7 +17,7 @@
 | [CHANGELOG.md](../CHANGELOG.md) | 版本变更历史（0.1.0 → 当前） |
 | [AGENTS.md](../AGENTS.md) | 开发约定：能力边界、实现要点、关键约束、测试要求 |
 | [marketplace-entry.yml](../marketplace-entry.yml) | 提交给市场的条目内容（`data/plugins/` 里那份的本地副本） |
-| [screenshots.json](../screenshots.json) | 市场详情页的 6 张截图路径 |
+| [screenshots.json](../screenshots.json) | 市场详情页的 8 张截图路径 |
 | [icon.svg](../icon.svg) / [assets/icon-180.png](../assets/icon-180.png) | 前者给 DSH 插件页，后者给市场卡片（市场只收位图） |
 
 > 工作目录说明与协作约定见仓库根目录 [AGENTS.md](../AGENTS.md)。
