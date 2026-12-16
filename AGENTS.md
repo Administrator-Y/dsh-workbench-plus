@@ -23,15 +23,20 @@
 | `lib/client.js` | Client 半 | **手写** `window.__ModuleLoader__` bundle，无构建步骤 |
 | `locale/` | 卡片文案 | zh/en JSON |
 | `cordis.patch.yml` | bundle patch | `id` 必须与 `package.json name`、client bundle `id` 三者一致 |
-| `test/` | `node:test` 单测 | 当前 226 条，必须保持全绿 |
+| `test/` | `node:test` 单测 + `fixtures/ui/` 浏览器回归夹具 | 当前 234 条单测，必须保持全绿 |
+| `scripts/` | 发布/浏览器校验脚本 | `ui-layout-check.mjs`（headless Chrome，110 项断言）、`verify-pack.mjs`（打包内容 + 干净安装，不发布） |
+| `.github/workflows/ci.yml` | GitHub Actions | 语法检查 → 单测 → 真实浏览器布局回归 → 打包校验，全部通过才算绿 |
 | `docs/` | 设计与审计文档 | 索引见 `docs/README.md` |
 
 ## 常用命令
 
 ```powershell
 cd D:\dshplugin\dsh-workbench-plus
-npm test          # node --test test/shells.test.mjs test/client.test.mjs test/statusbar.test.mjs test/skill.test.mjs（226 条）
-npm run check     # node --check 四个 lib 文件
+npm test          # node --test test/shells.test.mjs test/client.test.mjs test/statusbar.test.mjs test/skill.test.mjs（234 条）
+npm run test:ui   # node scripts/ui-layout-check.mjs —— headless Chrome 真实浏览器布局/配色回归（110 项断言，需本机 Chrome/Chromium/Edge，可用 WBP_CHROME_PATH 覆盖）
+npm run verify:pack # node scripts/verify-pack.mjs —— npm pack 内容白名单 + 干净目录安装 tgz（不发布）
+npm run verify    # check + test + test:ui + verify:pack
+npm run check     # node --check 四个 lib 文件 + scripts / 浏览器夹具
 ```
 
 ## 修改与生效
@@ -79,6 +84,7 @@ props.useSessionStatus(state => state) // Map<id, {running, pendingInteraction, 
 
 - **不要给 `[data-slot="sidebar.footer.action"]` 写样式**：那是共享出口，会连带改动同插槽其他插件的条目（参考实现在这里用了 `!important`）。所有选择器必须以 `.wbp-` 开头。**唯一例外（0.9.20）**：DSH 0.3 的第一方 `.footerActions` 是一条**不换行**的横向 flex 行（`.footerActions { display:flex }`），`ds-harness-remote`（`footer-lane.ts`）和 `dsh-agent-arena` 都按「单行 seat」契约排版（Remote 在 seat 数 >2 或宽度不够时切 36px 纯图标，Arena 宽条 `flex:0 1 auto;width:fit-content` 会被挤压截断）。`dsh-cost-meter` 的 `client.ui.js` 自带一条 `[data-slot="sidebar.footer.action"]:has(>[data-cm-sidebar-card],>[data-slot-item]>[data-cm-sidebar-card]) { display:flex!important;flex:1 1 auto;min-width:0;flex-wrap:wrap;align-content:flex-start }`，只在它自己的卡片挂载时把共享出口变成可换行容器。**禁用 cost-meter 后这条规则消失**，本插件 `.wbp-bar` 的 `width:100%` 作为 nowrap 行的 flex item 会被压到 Remote/arena 右侧剩下的宽度里（filled 样式 chips 竖排；glyph 样式还挤得下），同时 Remote 的 `footer-lane.ts` 把本插件算作第 3 个 seat 而切成纯图标、arena 被挤压截断。为此 0.9.20 加了唯一一条触碰共享出口的规则：`[data-slot="sidebar.footer.action"]:has(> [data-slot-item] > .wbp-bar) { display:flex!important; flex:1 1 auto; min-width:0; flex-wrap:wrap; align-content:flex-start; }`，只在本插件**宽条**存在时恢复换行（折叠 `.wbp-rail` 不命中），只改 flex 流，不给任何其他条目设颜色/尺寸/字体。该选择器结构已按第一方 `dsh-client-ui-slots` 的 list 出口 DOM（outlet > `[data-slot-item]` display:contents > 插件根元素）与 cost-meter 生效中的同构规则核对。**不要扩大这条规则的作用范围**（比如去掉 `:has(... > .wbp-bar)` 改成常驻），改它必须同步 `test/statusbar.test.mjs` 的回归用例（断言只有一条规则触碰共享出口且只改 flex 流）。
 - 弹层用 `position: fixed`：侧栏容器会裁掉绝对定位的子元素。
+- **弹层跟随与自动关闭（0.9.21）**：`popupOpen = popoverShouldShow(open, settings.enabled === true, visible, mode)` 是弹层是否存在的唯一判据（渲染、外部点击/Esc 监听、`aria-expanded`、chip 高亮共用）。当前 chip 因计数归零 / 开关关闭 / 整条禁用从 `visible` 消失时，`popupOpen` 立即为 false，另一个 effect 把 `open` 状态复位为 false（避免计数恢复后幽灵重开）。`open` 为 true 且 `popupOpen` 时，`installPopoverPlacementFollower(barRef, setPlacement, window)` 用 **requestAnimationFrame 循环** 每帧读取 `barRef.current`（宽条与折叠 rail 互换后 ref 指向新节点）和 `window.innerWidth/innerHeight`，经 `barPopoverPlacement` → `placeBarPopover` 计算新位置；`samePopoverPlacement` 比较 left/bottom/width，相同则返回旧对象避免每帧 render；同时挂 window `resize` 监听作无 rAF 时的回退。effect 返回的清理函数必须停止循环、取消待执行帧并解绑监听。`openWith` / rail 点击仍保留一次即时的 `place()`；不要退回只在打开时算一次位置。事件与效果都放在 early return 之前，不能破坏 hooks 顺序。回归：`test/statusbar.test.mjs` 的「popover placement」「popover lifecycle while open」覆盖纯函数、假调度器（锚点替换、窗口变宽、去重、cleanup、无 rAF 回退、无 window 不报错）与源码接线断言；真实浏览器布局测试在 `test/fixtures/ui/`。
 - 三个快照 hook 任一缺失就**整条不渲染**，不是渲染空壳。
 - 状态条注册放在自己的 `try/catch` 里，失败只 `console.warn`，不影响另外三块能力。
 
@@ -92,6 +98,12 @@ props.useSessionStatus(state => state) // Map<id, {running, pendingInteraction, 
 - **外观系统（0.5.0）**：五套样式（`solid` 白底细边 / `filled` 实心强调 / `dots` 极简圆点 / `gradient` 渐变柔光 / `glyph` 仅图标和数字）× 五套配色（`native` / `default` / `cool` / `soft` / `strong`）× 三种圆角（`pill` / `small` / `square`），全部由 `data-style` / `data-palette` / `data-radius` / `data-solid` 四个属性驱动，改设置只换属性不重注册。**每个 chip 的颜色是固定的**（`--wbp-c` 由 `data-chip` 决定），不再有整条跟随最高优先级的 tone —— 那是 0.4.x 的行为，会导致"关掉某个开关后整条变色"，用户无法记忆颜色含义。`native` 是 0.9.15 新增的默认配色，三个令牌与第一方 StateDot 一致（待确认 `state-warn-primary`、未读 `state-success-primary`、运行中 `label-tertiary`，随主题解析）；`default` / `cool` / `soft` / `strong` 四套预设的色值**保持原样**，所以升级后用户已选的配色不会变 —— 不要改这些旧色值，要改只能改 `native`。旧 `default` 的键名不变、只把显示名从「默认」改成「经典（Classic）」，所以升级前选了「默认」的用户存的值仍是 `default`，界面上看到新名字、颜色不变。`default` 配色仍是基础 `.wbp-bar` 规则本身，所以它没有 `data-palette="default"` 选择器（测试已按此断言）；`native` 有独立的 `[data-palette="native"]` 规则。`glyph` 样式（0.9.16）放在「外观」tab 的「样式」组里而不是圆角（0.9.18 起 tab 叫「会话状态条」、组叫「样式」，避免两个标题都叫「外观样式」）：chip 不画容器与文字，只显示 `.wbp-glyph` 图标（小点 = StateDot 10px 槽 / 6px 核心；运行中 = 复刻的 OngoingLoader 14px 转圈，`.wbp-glyphRotor` / `.wbp-glyphArc`，`prefers-reduced-motion` 下停）加数字；图标和数字取 `--wbp-c`（跟随配色）。选中 `glyph` 时圆角组通过 `choiceGroup(..., disabled)` 置灰并显示 `settingRadiusOff` 提示，已存的 `radius` 值保留、切回其他样式恢复。新增样式/配色/圆角必须同步：`BAR_STYLES` / `BAR_PALETTES` / `BAR_RADII` 常量、`normalizeStatusBar` 的白名单、CSS 规则、以及 `PALETTE_SWATCHES` 的三色预览。
 - **状态条弹层的行标记跟随配色与样式（0.9.19）**：`.wbp-dot` 不再写死第一方令牌，改用 `--wbp-dot-c`（`warning` → `--wbp-a`、`ongoing` → `--wbp-r`、`done` → `--wbp-u`、`idle` → `state-idle-primary`）；`glyph` 样式下 `.wbp-pop[data-style="glyph"] .wbp-dot` 变成 10px 槽位 / 6px 核心的原生小点，`ongoing` 行渲染 14px 转圈（复用 `.wbp-glyphTrack/Rotor/Arc`，`prefers-reduced-motion` 下停）。`.wbp-pop` 与 `.wbp-rail` 各自带 `data-style` / `data-palette` / `data-solid`，配色变量规则的选择器为 `.wbp-bar, .wbp-rail, .wbp-pop` 与 `.wbp-bar[data-palette="x"], .wbp-rail[data-palette="x"], .wbp-pop[data-palette="x"]`；折叠窄条的 `data-tone` 颜色也改用 `--wbp-a/u/r`。改配色变量选择器时同步测试里的匹配正则。
 - **不要用 `bg-layer-1/2/3` 或 `bg-base` 画控件底色**：浅色主题下这四个令牌**全部解析成纯白** `rgb(255,255,255)`，画在白色设置卡片上就是"开关消失"。关闭态的开关轨道用 `state-idle-primary`（浅色 `rgb(212,212,212)` / 深色深灰），计数胶囊用 `interactive-bg-active`，说明块用 `interactive-bg-hover`。只有弹层可以用 `bg-layer-1`，因为它同时有边框和阴影把边界画出来。这个坑真实发生过一次（0.4.1 的开关在浅色下完全不可见，用户以为功能没做），已有回归用例 `never paints a control with a background that equals the card in light mode` 守着。
+
+## 更多工具菜单（右侧栏停靠）
+
+右侧栏起始页 → **更多工具** 里的行由 `DockMenuItem` 用第一方 `MenuItemButton` 渲染（`icon` 属性传入 SVG）。行的结构固定为：`[icon 列 14px] 6px [label]`，`.itemIcon svg` 会把任意 SVG 缩到 14×14，颜色取 `--dsw-alias-menu-icon`（`currentColor`）。
+
+- **0.9.22 给 `重置底部面板高度` 加了前置图标（选定方案 A「底栏复位」）**：`ResetHeightGlyph()` = 回转箭头（Lucide rotate-ccw 几何在 16 网格上重排，`transform="translate(3.56 1.96) scale(0.37)"`、strokeWidth 3.05、圆头圆角、`stroke="currentColor"`）+ 底部圆角基线 (`rect x=3.15 y=11.8 w=9.7 h=1.5 rx=.75 fill=currentColor opacity=.5`)。「将面板停靠回右侧/下方」仍用 `DockGlyph`；两者同为 16×16 viewBox、同套 1px 线条语言，在菜单里都以 14×14 显示、中心落在同一图标列（x=15px），文字起点 x=28px。**之前 reset 行没有 `icon`，`MenuItemButton` 不预留图标列，文字从 x=8px 起，比相邻行靠左 20px** —— 别把 `icon` 漏回；也不要硬编码灰色（`currentColor` 同时管浅/深主题）。`test/client.test.mjs` 的「More tools row」有像素级锁定：行要有 `ResetHeightGlyph` 作为 `icon`、SVG 的 viewBox / transform / strokeWidth / 两条 path d / 基线 rect / opacity 均与设计一致、且无 `#hex`/rgb/hsl 字面色。设计预览是临时 HTML（`%TEMP%/wbp-dock-menu-icon-preview.html`），**不进仓库、不是市场截图**；实现若改几何，要同步预览与测试。
 
 ## 预览分级（第三块能力的补充）
 
@@ -179,5 +191,7 @@ export const inject = ['skills']            // ❌ 整个插件会卡死
 ## 测试约定
 
 - 新增/修改行为必须带 `node --test` 用例；用例总数只增不减或等价替换，不得留失败用例。
-- 测试使用假 DOM（`test/client.test.mjs` 内的 helpers），不启动真实浏览器。
+- **单测不启动浏览器**：使用假 DOM / 假 React（`test/client.test.mjs` 内的 helpers 或 `test/statusbar.test.mjs` 顶部的假 React）；组件 effect 逻辑通过抽出的纯函数 + 假调度器来测（`installPopoverPlacementFollower`、`popoverShouldShow`、`samePopoverPlacement`、`barPopoverPlacement`），源码接线再用正则断言防漏接。
+- **CSS / 布局 / 配色回归必须走真实浏览器**：`npm run test:ui`（`scripts/ui-layout-check.mjs`）用本机 Chrome / Chromium / Edge 无头模式运行 `test/fixtures/ui/` 夹具，读取真实 `BAR_CSS`；目前 110 项断言，覆盖：宽 footer 无 cost-meter（filled、glyph）、有 cost-meter、折叠 rail、五种配色对 chips / 弹层行点 / 折叠窄条的传播、glyph 弹层小点与转圈。它是 0.9.19 行点不跟配色、0.9.20 footer 被挤压两起 CSS-only 回归的守卫。夹具来源：`dsh-footer.css`（第一方 0.3 `SidebarRoot.module.css` 布局摘录）、`footer-peers.css`（本机 ds-harness-remote 0.6.11 / dsh-agent-arena 1.20.2 的 footer 入口布局摘录）、`cost-meter-wrap.css`（dsh-cost-meter 1.9.117 的 outlet 换行规则）、`theme-tokens.css`（代表性令牌）、`layout-checks.js`（在页面内取 computed style / 几何并返回报告）。**不要改成截图/像素对比**：只断言结构、几何与 computed style，避免字体与平台差异；**不要用假 DOM 或只 grep CSS 代替它**。调试：`node scripts/ui-layout-check.mjs --verbose`（全部指标）、`--screenshot <path>`（保真预览）、`--keep`（保留临时 harness）；`WBP_CHROME_PATH` / `CHROME_PATH` 可覆盖浏览器路径。CI：`.github/workflows/ci.yml` 在 ubuntu-latest 上跑 check → test → 确认真实 Chrome/Chromium + 安装 `fonts-noto-cjk`（标签宽度断言需要 CJK 字体）→ test:ui → verify:pack。改 footer/配色 CSS 后若 `test:ui` 报 fixture 过期，先核对上面的来源版本再更新夹具；用「把修复改回旧写法 → test:ui 必须变红」验证断言有效（0.9.20 的 footer 规则禁掉、0.9.19 的行点改回固定令牌，都会让 test:ui 失败）。
+- **发布前打包校验**：`npm run verify:pack`（`scripts/verify-pack.mjs`）真实 `npm pack` 到临时目录，检查 `files` 白名单（必需文件齐全、test/scripts/assets 不混入、`screenshots.json` 不进 npm 包），再把 tgz 干净安装到临时项目并核对版本与客户端标志代码；不发布、不写仓库。CI 同样跑它。
 - **测试必须与宿主机隔离**：`lib/shells.js` 里 `programFilesRoots(env)` 是唯一的 Program Files 根来源；不要重新写死 `'C:\Program Files'`。曾经因为写死回退，桩环境的测试会扫到真机装的 PowerShell 7，导致 2 条用例在装了 PS7 的机器上必红。

@@ -409,6 +409,174 @@ describe('popover placement', () => {
     const degenerate = internals.placeBarPopover({ left: 100, top: 2_000 }, 1_280, 800)
     assert.ok(degenerate.bottom >= 8)
   })
+
+  it('measures the current anchor and viewport through barPopoverPlacement', () => {
+    const view = { innerWidth: 1_280, innerHeight: 800 }
+    const wide = internals.barPopoverPlacement({ getBoundingClientRect: () => ({ left: 200, top: 700 }) }, view)
+    assert.deepEqual(wide, { left: 200, bottom: 108, width: 360 })
+    // A collapsed rail is narrower and sits at the same bottom: the popover
+    // still opens at the rail's left edge, clamped to the window.
+    const rail = internals.barPopoverPlacement({ getBoundingClientRect: () => ({ left: 4, top: 700 }) }, view)
+    assert.equal(rail.left, 8)
+    assert.equal(rail.bottom, 108)
+    // Missing anchor / viewport fall back to the documented defaults.
+    assert.equal(internals.barPopoverPlacement(null, view).left, 24)
+    assert.deepEqual(internals.barPopoverPlacement(null, null), { left: 24, bottom: 808, width: 360 })
+  })
+
+  it('compares placements by their three visible numbers', () => {
+    const placed = { left: 10, bottom: 20, width: 30 }
+    assert.equal(internals.samePopoverPlacement(placed, placed), true)
+    assert.equal(internals.samePopoverPlacement(placed, { ...placed }), true)
+    assert.equal(internals.samePopoverPlacement(placed, { ...placed, left: 11 }), false)
+    assert.equal(internals.samePopoverPlacement(placed, { ...placed, bottom: 21 }), false)
+    assert.equal(internals.samePopoverPlacement(placed, { ...placed, width: 31 }), false)
+    assert.equal(internals.samePopoverPlacement(null, placed), false)
+    assert.equal(internals.samePopoverPlacement(placed, undefined), false)
+    assert.equal(internals.samePopoverPlacement(null, null), true)
+  })
+})
+
+describe('popover lifecycle while open', () => {
+  /** Minimal window-like scheduler for the placement follower. */
+  function fakeView({ raf = true, innerWidth = 1_280, innerHeight = 800 } = {}) {
+    const frames = new Map()
+    const listeners = new Map()
+    let nextFrame = 0
+    const view = {
+      innerWidth,
+      innerHeight,
+      frames,
+      listeners,
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, new Set())
+        listeners.get(type).add(fn)
+      },
+      removeEventListener(type, fn) {
+        listeners.get(type)?.delete(fn)
+      },
+      fireResize() {
+        for (const fn of [...(listeners.get('resize') ?? [])]) fn()
+      },
+      flushFrame() {
+        const pending = [...frames.values()]
+        frames.clear()
+        for (const fn of pending) fn(0)
+      },
+    }
+    if (raf) {
+      view.requestAnimationFrame = (fn) => {
+        const id = ++nextFrame
+        frames.set(id, fn)
+        return id
+      }
+      view.cancelAnimationFrame = (id) => { frames.delete(id) }
+    }
+    return view
+  }
+
+  /** Fake React state cell for a placement updater. */
+  function stateCell() {
+    let value = null
+    return {
+      get: () => value,
+      set: (updater) => {
+        value = typeof updater === 'function' ? updater(value) : updater
+      },
+    }
+  }
+
+  function anchorAt(left, top) {
+    return { getBoundingClientRect: () => ({ left, top }) }
+  }
+
+  it('follows anchor moves through animation frames without redundant writes', () => {
+    // A fixed popover has to stay glued while the window resizes, the sidebar
+    // is dragged, or a footer sibling mounts and shifts the bar. The follower
+    // reads the current ref (which can point at a new .wbp-bar / .wbp-rail node)
+    // and commits only when left / bottom / width actually moved.
+    const view = fakeView()
+    const cell = stateCell()
+    const ref = { current: anchorAt(200, 700) }
+    const stop = internals.installPopoverPlacementFollower(ref, cell.set, view)
+    assert.deepEqual(cell.get(), { left: 200, bottom: 108, width: 360 })
+    assert.equal(view.frames.size, 1, 'the next frame is scheduled')
+    assert.equal(view.listeners.get('resize')?.size, 1, 'window resize also triggers a sync')
+
+    ref.current = anchorAt(40, 600)
+    view.flushFrame()
+    assert.deepEqual(cell.get(), { left: 40, bottom: 208, width: 360 })
+    assert.equal(view.frames.size, 1, 'the loop keeps running while open')
+
+    // Same geometry on the next frame: the previous placement object survives,
+    // which is what stops a React setState from re-rendering every frame.
+    const unchanged = cell.get()
+    view.flushFrame()
+    assert.equal(cell.get(), unchanged)
+
+    // A resize event alone also catches a viewport change that does not
+    // currently change the anchor box.
+    view.innerWidth = 300
+    assert.equal(view.frames.size, 1)
+    view.flushFrame()
+    assert.equal(cell.get().width, 284)
+    assert.equal(cell.get().left, 8)
+
+    stop()
+    assert.equal(view.frames.size, 0, 'cleanup cancels the pending frame')
+    assert.equal(view.listeners.get('resize')?.size, 0, 'cleanup removes the listener')
+    const last = cell.get()
+    ref.current = anchorAt(5, 100)
+    view.fireResize()
+    assert.equal(cell.get(), last, 'a stopped follower never writes again')
+  })
+
+  it('falls back to window resize events when requestAnimationFrame is absent', () => {
+    const view = fakeView({ raf: false })
+    const cell = stateCell()
+    const ref = { current: anchorAt(200, 700) }
+    const stop = internals.installPopoverPlacementFollower(ref, cell.set, view)
+    assert.deepEqual(cell.get(), { left: 200, bottom: 108, width: 360 })
+    ref.current = anchorAt(60, 640)
+    view.fireResize()
+    assert.deepEqual(cell.get(), { left: 60, bottom: 168, width: 360 })
+    stop()
+    assert.equal(view.listeners.get('resize')?.size, 0)
+  })
+
+  it('does nothing without a window-like view', () => {
+    const stop = internals.installPopoverPlacementFollower({ current: null }, () => { throw new Error('must not run') }, null)
+    assert.equal(typeof stop, 'function')
+    assert.doesNotThrow(stop)
+  })
+
+  it('shows the popover only while its chip is still on the bar', () => {
+    const visible = [{ key: 'awaiting' }, { key: 'unread' }, { key: 'running' }]
+    assert.equal(internals.popoverShouldShow(true, true, visible, 'running'), true)
+    // The count for the open chip dropped to zero (or its switch was turned
+    // off): the chip is gone from `visible`, so the popover must close.
+    assert.equal(internals.popoverShouldShow(true, true, [{ key: 'awaiting' }], 'running'), false)
+    // No popover when the user has it closed / disabled it / everything is empty.
+    assert.equal(internals.popoverShouldShow(false, true, visible, 'running'), false)
+    assert.equal(internals.popoverShouldShow(true, false, visible, 'running'), false)
+    assert.equal(internals.popoverShouldShow(true, true, [], 'running'), false)
+    assert.equal(internals.popoverShouldShow(true, true, null, 'running'), false)
+  })
+
+  it('wires the follower, auto-close and popover state into the component', () => {
+    const source = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
+    // One shared predicate decides rendering, click listeners and ARIA state, so
+    // a vanished chip cannot leave an empty or ghost popover behind.
+    assert.match(source, /var popupOpen = popoverShouldShow\(open, settings\.enabled === true, visible, mode\)/u)
+    assert.match(source, /React\.useEffect\(function \(\) \{\s*if \(open && !popupOpen\) setOpen\(false\);\s*\}, \[open, popupOpen\]\)/u)
+    assert.match(source, /React\.useEffect\(function \(\) \{\s*if \(!popupOpen\) return undefined;\s*return installPopoverPlacementFollower\(barRef, setPlacement, typeof window !== "undefined" \? window : null\);\s*\}, \[popupOpen\]\)/u)
+    assert.match(source, /var popover = popupOpen && placement !== null/u)
+    // Clicking outside / Escape only stays bound while the popover really shows.
+    assert.match(source, /React\.useEffect\(function \(\) \{\s*if \(!popupOpen \|\| typeof document === "undefined"\) return undefined;/u)
+    // The chips expose their open state and dialog nature to assistive tech.
+    assert.match(source, /"aria-haspopup": "dialog",\s*"aria-expanded": popupOpen && mode === chip\.key \? "true" : "false"/u)
+    assert.match(source, /"aria-expanded": popupOpen \? "true" : "false",\s*title: translate\(t, "barTitle"\)/u)
+  })
 })
 
 describe('relative time labels', () => {

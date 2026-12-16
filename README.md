@@ -256,7 +256,10 @@ No build step; `lib/client.js` is a hand-written bundle in DSH's ModuleLoader fo
 
 ```powershell
 cd <插件目录>
-node --test test/shells.test.mjs test/client.test.mjs test/statusbar.test.mjs
+npm test            # 234 Node unit tests (fake DOM, no browser)
+npm run test:ui     # 110 real-browser layout / palette checks (headless Chrome/Chromium/Edge)
+npm run verify:pack # tarball contents + clean-install verification (does not publish)
+npm run verify      # syntax check + all of the above
 ```
 
 Read-only discovery smoke check (does not launch a shell):

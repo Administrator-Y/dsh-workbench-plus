@@ -1,0 +1,359 @@
+/*
+ * In-page assertions for scripts/ui-layout-check.mjs.
+ *
+ * Runs inside headless Chrome against the generated harness. Returns
+ * { checks: [{ name, ok, detail }], metrics: {...} }; the Node runner prints
+ * the report and exits non-zero when any check fails. It uses only browser
+ * APIs (getBoundingClientRect / getComputedStyle), no libraries.
+ */
+;(function () {
+  'use strict'
+
+  var results = []
+  var metrics = {}
+  var EPS = 0.75
+
+  function check(name, ok, detail) {
+    results.push({ name: name, ok: !!ok, detail: ok ? '' : String(detail === undefined ? '' : detail) })
+  }
+  function rect(el) {
+    var r = el.getBoundingClientRect()
+    return {
+      left: Math.round(r.left * 100) / 100,
+      top: Math.round(r.top * 100) / 100,
+      right: Math.round(r.right * 100) / 100,
+      bottom: Math.round(r.bottom * 100) / 100,
+      width: Math.round(r.width * 100) / 100,
+      height: Math.round(r.height * 100) / 100,
+    }
+  }
+  function shows(value) { return JSON.stringify(value) }
+  function overlaps(a, b) {
+    return a.left < b.right - EPS && b.left < a.right - EPS && a.top < b.bottom - EPS && b.top < a.bottom - EPS
+  }
+  function rowCount(chips) {
+    var tops = []
+    chips.forEach(function (chip) {
+      var top = rect(chip).top
+      if (!tops.some(function (seen) { return Math.abs(seen - top) < 1 })) tops.push(top)
+    })
+    return tops.length
+  }
+  function styleOf(root, selector) {
+    var el = root.querySelector(selector)
+    return el === null ? null : window.getComputedStyle(el)
+  }
+  function px(value) { return parseFloat(value) }
+  function within(inner, outer, slack) {
+    var s = slack === undefined ? 1 : slack
+    return inner.left >= outer.left - s && inner.right <= outer.right + s
+  }
+
+  /* ── wide footer: the regression from 0.9.20 ─────────────────────────── */
+
+  function checkWideFooter(id, options) {
+    var glyph = options.glyph === true
+    var root = document.getElementById(id)
+    var sidebar = root.querySelector('.sidebar')
+    var footer = root.querySelector('.footerActions')
+    var outlet = root.querySelector('[data-slot="sidebar.footer.action"]')
+    var remote = root.querySelector('.dshRemoteSidebarEntry')
+    var remoteLabel = root.querySelector('.dshRemoteSidebarLabel')
+    var arena = root.querySelector('.arena-dock-entry')
+    var arenaLabel = root.querySelector('.arena-dock-label')
+    var bar = root.querySelector('.wbp-bar')
+    var chipsBox = root.querySelector('.wbp-chips')
+    var chips = Array.prototype.slice.call(root.querySelectorAll('.wbp-chip'))
+    var settings = root.querySelector('.settingsArea')
+    var card = root.querySelector('.cm-sidebar-card')
+
+    var outletStyle = window.getComputedStyle(outlet)
+    var footerStyle = window.getComputedStyle(footer)
+    var sidebarRect = rect(sidebar)
+    var footerRect = rect(footer)
+    var barRect = rect(bar)
+    var remoteRect = rect(remote)
+    var arenaRect = rect(arena)
+    var arenaLabelRect = rect(arenaLabel)
+    var remoteLabelRect = rect(remoteLabel)
+    var chipsBoxRect = rect(chipsBox)
+    var settingsRect = rect(settings)
+    var cardRect = card === null ? null : rect(card)
+    var chipRects = chips.map(rect)
+    var chipRows = rowCount(chips)
+
+    metrics[id] = {
+      outlet: { display: outletStyle.display, flexWrap: outletStyle.flexWrap, flexDirection: outletStyle.flexDirection },
+      footer: { width: footerRect.width, height: footerRect.height, flexWrap: footerStyle.flexWrap, display: footerStyle.display },
+      bar: barRect,
+      chipsBox: chipsBoxRect,
+      chipRows: chipRows,
+      chips: chipRects,
+      remote: remoteRect,
+      remoteLabel: remoteLabelRect,
+      arena: arenaRect,
+      arenaLabel: { clientWidth: arenaLabel.clientWidth, scrollWidth: arenaLabel.scrollWidth },
+      card: cardRect,
+      settings: settingsRect,
+      sidebar: sidebarRect,
+    }
+
+    check(id + ': outlet is a wrapping flex row', outletStyle.display === 'flex' && outletStyle.flexWrap === 'wrap',
+      shows({ display: outletStyle.display, flexWrap: outletStyle.flexWrap, flexDirection: outletStyle.flexDirection }))
+    check(id + ': first-party .footerActions remains its own flex row', footerStyle.display === 'flex',
+      shows({ display: footerStyle.display, flexWrap: footerStyle.flexWrap }))
+    check(id + ': status bar takes the full footer row', barRect.width >= footerRect.width - 2,
+      shows({ barWidth: barRect.width, footerWidth: footerRect.width }))
+    check(id + ': status bar stays inside the footer horizontally', within(barRect, footerRect, 2),
+      shows({ bar: barRect, footer: footerRect }))
+    check(id + ': chips container uses the bar width', chipsBoxRect.width >= footerRect.width - 36,
+      shows({ chipsBoxWidth: chipsBoxRect.width, footerWidth: footerRect.width, barWidth: barRect.width }))
+    check(id + ': every chip is laid out inside its chips row', chips.length === 4 && chipRects.every(function (chip) {
+      return within(chip, chipsBoxRect, 1) && chip.width > 0 && chip.height > 0
+    }), shows({ chips: chipRects, chipsBox: chipsBoxRect }))
+    check(id + (glyph ? ': glyph chips stay on one row' : ': filled chips wrap inside the bar, not vertically in a squeezed strip'),
+      chipRows >= 1 && chipRows <= (glyph ? 1 : 2), shows({ rows: chipRows, chips: chipRects }))
+    check(id + ': status bar is on its own row below Remote / arena',
+      barRect.top >= Math.max(remoteRect.bottom, arenaRect.bottom) - 1,
+      shows({ bar: barRect, remote: remoteRect, arena: arenaRect }))
+    check(id + ': Remote keeps its text label (not collapsed to a 36px icon)', remoteRect.width > 60 && remoteLabelRect.width > 20,
+      shows({ remote: remoteRect, remoteLabel: remoteLabelRect }))
+    check(id + ': arena keeps its full label (not truncated into a narrow seat)',
+      arenaRect.width >= 100 && arenaLabelRect.width > 30 && arenaLabel.scrollWidth <= arenaLabel.clientWidth + 1,
+      shows({ arena: arenaRect, label: arenaLabelRect, clientWidth: arenaLabel.clientWidth, scrollWidth: arenaLabel.scrollWidth }))
+    check(id + ': footer layout keeps a sane height', footerRect.height <= (card === null ? 170 : 280),
+      shows({ footerHeight: footerRect.height, bar: barRect, card: cardRect }))
+    check(id + ': settings row sits below the footer actions', settingsRect.top >= footerRect.bottom - 1,
+      shows({ settings: settingsRect, footer: footerRect }))
+    check(id + ': every footer element is inside the sidebar', [remoteRect, arenaRect, barRect].every(function (item) {
+      return within(item, sidebarRect, 2)
+    }) && settingsRect.right <= sidebarRect.right + 2 && settingsRect.left >= sidebarRect.left - 2,
+      shows({ sidebar: sidebarRect, remote: remoteRect, arena: arenaRect, bar: barRect, settings: settingsRect }))
+
+    var entries = [{ name: 'remote', rect: remoteRect }, { name: 'arena', rect: arenaRect }, { name: 'bar', rect: barRect }]
+    if (card !== null) entries.unshift({ name: 'cost-meter card', rect: cardRect })
+    var collisions = []
+    for (var i = 0; i < entries.length; i += 1) {
+      for (var j = i + 1; j < entries.length; j += 1) {
+        if (overlaps(entries[i].rect, entries[j].rect)) collisions.push(entries[i].name + '+' + entries[j].name)
+      }
+    }
+    check(id + ': footer entries do not overlap', collisions.length === 0, 'overlap: ' + collisions.join(', ') + ' ' + shows(entries))
+    check(id + ': settings row does not overlap the footer entries', entries.every(function (entry) {
+      return !overlaps(entry.rect, settingsRect)
+    }), 'settings: ' + shows(settingsRect))
+
+    if (options.costMeter === true) {
+      check(id + ': cost-meter card is present and keeps full width', card !== null && cardRect.width >= footerRect.width - 2,
+        shows({ card: cardRect, footerWidth: footerRect.width }))
+      check(id + ': status bar follows every earlier footer row, including cost-meter',
+        barRect.top >= Math.max(cardRect.bottom, remoteRect.bottom, arenaRect.bottom) - 1,
+        shows({ barTop: barRect.top, cardBottom: cardRect.bottom, remoteBottom: remoteRect.bottom, arenaBottom: arenaRect.bottom }))
+    }
+
+    // Style-specific chip content: the filled look shows labels; glyph hides the
+    // label and paints only the stock 10px dot / 14px spinner plus the number.
+    var barStyle = bar.getAttribute('data-style')
+    check(id + ': bar carries the requested data-style', barStyle === (glyph ? 'glyph' : 'filled'), shows({ style: barStyle }))
+    var labelEls = Array.prototype.slice.call(root.querySelectorAll('.wbp-chipLabel'))
+    if (glyph) {
+      check(id + ': glyph labels are visually hidden', labelEls.length === 4 && labelEls.every(function (label) {
+        return window.getComputedStyle(label).display === 'none'
+      }), shows(labelEls.map(function (label) { return window.getComputedStyle(label).display })))
+      var glyphWidths = Array.prototype.slice.call(root.querySelectorAll('.wbp-glyph')).map(function (glyphEl) {
+        return px(window.getComputedStyle(glyphEl).width)
+      })
+      check(id + ': glyph marks keep their 10px / 14px stock sizes',
+        glyphWidths.length === 4 && glyphWidths[0] === 10 && glyphWidths[1] === 10 && glyphWidths[2] === 14 && glyphWidths[3] === 10,
+        shows(glyphWidths))
+    } else {
+      check(id + ': filled labels are visible and take space', labelEls.length === 4 && labelEls.every(function (label) {
+        return window.getComputedStyle(label).display !== 'none' && rect(label).width > 0
+      }), shows(labelEls.map(function (label) { return { display: window.getComputedStyle(label).display, width: rect(label).width } })))
+    }
+  }
+
+  function checkCollapsedRail() {
+    var root = document.getElementById('footer-collapsed')
+    var sidebar = root.querySelector('.sidebar')
+    var footer = root.querySelector('.footerActions')
+    var outlet = root.querySelector('[data-slot="sidebar.footer.action"]')
+    var rail = root.querySelector('.wbp-rail')
+    var button = root.querySelector('.wbp-railButton')
+    var settings = root.querySelector('.settingsArea')
+    var outletStyle = window.getComputedStyle(outlet)
+    var footerStyle = window.getComputedStyle(footer)
+    var sidebarRect = rect(sidebar)
+    var footerRect = rect(footer)
+    var railRect = rail === null ? null : rect(rail)
+    var buttonRect = button === null ? null : rect(button)
+    var settingsRect = rect(settings)
+
+    metrics['footer-collapsed'] = {
+      outlet: { display: outletStyle.display, flexWrap: outletStyle.flexWrap },
+      footer: { display: footerStyle.display, justifyContent: footerStyle.justifyContent, width: footerRect.width },
+      rail: railRect,
+      button: buttonRect,
+      settings: settingsRect,
+      sidebar: sidebarRect,
+    }
+
+    check('footer-collapsed: guarded :has() rule does not turn the outlet into a flex box',
+      outletStyle.display === 'contents' && outletStyle.flexWrap !== 'wrap',
+      shows({ display: outletStyle.display, flexWrap: outletStyle.flexWrap }))
+    check('footer-collapsed: no wide bar is rendered', rail !== null && root.querySelector('.wbp-bar') === null,
+      shows({ rail: rail !== null, wideBars: root.querySelectorAll('.wbp-bar').length }))
+    check('footer-collapsed: first-party centering row is kept',
+      footerStyle.display === 'flex' && footerStyle.justifyContent === 'center',
+      shows({ display: footerStyle.display, justifyContent: footerStyle.justifyContent }))
+    check('footer-collapsed: rail button keeps its 32px target', buttonRect !== null && buttonRect.width === 32 && buttonRect.height === 32,
+      shows(buttonRect))
+    check('footer-collapsed: rail is horizontally centred in the collapsed sidebar',
+      railRect !== null && Math.abs((railRect.left + railRect.right) / 2 - (sidebarRect.left + sidebarRect.right) / 2) <= 2,
+      shows({ rail: railRect, sidebar: sidebarRect }))
+    check('footer-collapsed: rail and settings stay inside the sidebar',
+      railRect !== null && within(railRect, sidebarRect, 2) && settingsRect.top >= footerRect.bottom - 1 && within(settingsRect, sidebarRect, 2),
+      shows({ rail: railRect, footer: footerRect, settings: settingsRect, sidebar: sidebarRect }))
+  }
+
+  /* ── palette and popover styles (the regression from 0.9.19) ────────── */
+
+  var COLORS = {
+    warn: 'rgb(245, 158, 11)',
+    success: 'rgb(16, 185, 129)',
+    business: 'rgb(37, 99, 235)',
+    done: 'rgb(124, 58, 237)',
+    tertiary: 'rgb(143, 149, 158)',
+    secondary: 'rgb(92, 99, 112)',
+    idle: 'rgb(212, 212, 212)',
+  }
+  var PALETTES = {
+    native: { warning: COLORS.warn, ongoing: COLORS.tertiary, done: COLORS.success, idle: COLORS.idle },
+    default: { warning: COLORS.warn, ongoing: COLORS.business, done: COLORS.done, idle: COLORS.idle },
+    cool: { warning: 'rgb(234, 88, 12)', ongoing: 'rgb(14, 165, 233)', done: 'rgb(99, 102, 241)', idle: COLORS.idle },
+    soft: { warning: 'rgb(180, 130, 60)', ongoing: 'rgb(90, 120, 170)', done: 'rgb(120, 100, 180)', idle: COLORS.idle },
+    strong: { warning: 'rgb(217, 119, 6)', ongoing: 'rgb(37, 99, 235)', done: 'rgb(109, 40, 217)', idle: COLORS.idle },
+  }
+
+  function checkPalettes() {
+    var paletteMetrics = {}
+    Object.keys(PALETTES).forEach(function (palette) {
+      var expected = PALETTES[palette]
+      var pop = document.getElementById('pop-' + palette + '-filled')
+      var measured = {}
+      ;['warning', 'ongoing', 'done', 'idle'].forEach(function (dot) {
+        var el = pop.querySelector('.wbp-dot[data-dot="' + dot + '"]')
+        measured[dot] = window.getComputedStyle(el).backgroundColor
+        check('palette ' + palette + ': popover ' + dot + ' row marker uses its palette colour',
+          measured[dot] === expected[dot], shows({ got: measured[dot], expected: expected[dot] }))
+      })
+
+      var bar = document.querySelector('#palette-bar-' + palette + ' .wbp-bar')
+      var chipMetrics = {
+        awaitingCount: window.getComputedStyle(bar.querySelector('.wbp-chip[data-chip="awaiting"] .wbp-chipCount')).color,
+        unread: window.getComputedStyle(bar.querySelector('.wbp-chip[data-chip="unread"]')).color,
+        running: window.getComputedStyle(bar.querySelector('.wbp-chip[data-chip="running"]')).color,
+        today: window.getComputedStyle(bar.querySelector('.wbp-chip[data-chip="today"]')).color,
+      }
+      measured.chips = chipMetrics
+      check('palette ' + palette + ': awaiting chip count is the palette warn colour',
+        chipMetrics.awaitingCount === expected.warning, shows({ got: chipMetrics.awaitingCount, expected: expected.warning }))
+      check('palette ' + palette + ': unread chip is the palette unread colour',
+        chipMetrics.unread === expected.done, shows({ got: chipMetrics.unread, expected: expected.done }))
+      check('palette ' + palette + ': running chip is the palette running colour',
+        chipMetrics.running === expected.ongoing, shows({ got: chipMetrics.running, expected: expected.ongoing }))
+      check('palette ' + palette + ': today chip keeps the caption secondary colour',
+        chipMetrics.today === COLORS.secondary, shows({ got: chipMetrics.today, expected: COLORS.secondary }))
+      paletteMetrics[palette] = measured
+    })
+    metrics.palettes = paletteMetrics
+  }
+
+  function checkGlyphPopover() {
+    var pop = document.getElementById('pop-native-glyph')
+    var warning = pop.querySelector('.wbp-dot[data-dot="warning"]')
+    var ongoing = pop.querySelector('.wbp-dot[data-dot="ongoing"]')
+    var done = pop.querySelector('.wbp-dot[data-dot="done"]')
+    var idle = pop.querySelector('.wbp-dot[data-dot="idle"]')
+    var warningRect = rect(warning)
+    var ongoingRect = rect(ongoing)
+    var doneRect = rect(done)
+    var idleRect = rect(idle)
+    var warningAfter = window.getComputedStyle(warning, '::after')
+    var doneAfter = window.getComputedStyle(done, '::after')
+    var idleAfter = window.getComputedStyle(idle, '::after')
+    var rotor = ongoing.querySelector('.wbp-glyphRotor')
+    var arcs = ongoing.querySelectorAll('.wbp-glyphArc')
+    var rotorStyle = rotor === null ? null : window.getComputedStyle(rotor)
+    var arcNames = Array.prototype.slice.call(arcs).map(function (arc) { return window.getComputedStyle(arc).animationName })
+    var ongoingAfterDisplay = window.getComputedStyle(ongoing, '::after').display
+
+    metrics['pop-glyph'] = {
+      warning: { rect: warningRect, background: window.getComputedStyle(warning).backgroundColor, after: { color: warningAfter.backgroundColor, width: warningAfter.width, height: warningAfter.height } },
+      ongoing: { rect: ongoingRect, background: window.getComputedStyle(ongoing).backgroundColor, rotorAnimation: rotorStyle && rotorStyle.animationName, arcAnimations: arcNames, afterDisplay: ongoingAfterDisplay },
+      done: { rect: doneRect, afterColor: doneAfter.backgroundColor },
+      idle: { rect: idleRect, afterColor: idleAfter.backgroundColor },
+    }
+
+    check('glyph popover: warning / done / idle dots keep the 10px StateDot slot',
+      warningRect.width === 10 && warningRect.height === 10 && doneRect.width === 10 && doneRect.height === 10 && idleRect.width === 10 && idleRect.height === 10,
+      shows({ warning: warningRect, done: doneRect, idle: idleRect }))
+    check('glyph popover: row dots drop their filled background', [warning, ongoing, done, idle].every(function (dot) {
+      return window.getComputedStyle(dot).backgroundColor === 'rgba(0, 0, 0, 0)'
+    }), shows([warning, ongoing, done, idle].map(function (dot) { return window.getComputedStyle(dot).backgroundColor })))
+    check('glyph popover: running row uses the 14px spinner slot', ongoingRect.width === 14 && ongoingRect.height === 14,
+      shows(ongoingRect))
+    check('glyph popover: spinner rotates with the stock OngoingLoader keyframes',
+      rotorStyle !== null && rotorStyle.animationName.indexOf('wbp-glyph-rotate') !== -1 && arcNames.length === 2
+        && arcNames[0].indexOf('wbp-glyph-breathe-left') !== -1 && arcNames[1].indexOf('wbp-glyph-breathe-right') !== -1,
+      shows({ rotor: rotorStyle && rotorStyle.animationName, arcs: arcNames }))
+    check('glyph popover: running row draws no circular core',
+      ongoingAfterDisplay === 'none', shows({ display: ongoingAfterDisplay }))
+    check('glyph popover: warning core is 6px and takes the palette colour',
+      warningAfter.backgroundColor === COLORS.warn && px(warningAfter.width) >= 5 && px(warningAfter.width) <= 7,
+      shows({ color: warningAfter.backgroundColor, width: warningAfter.width, height: warningAfter.height }))
+    check('glyph popover: done / idle cores take their palette colours',
+      doneAfter.backgroundColor === COLORS.success && idleAfter.backgroundColor === COLORS.idle,
+      shows({ done: doneAfter.backgroundColor, idle: idleAfter.backgroundColor }))
+
+    var filled = document.getElementById('pop-native-filled')
+    var filledOngoing = filled.querySelector('.wbp-dot[data-dot="ongoing"]')
+    check('filled popover: markers stay 6px filled dots, not glyph slots',
+      rect(filledOngoing).width === 6 && rect(filledOngoing).height === 6 && window.getComputedStyle(filledOngoing).backgroundColor === COLORS.tertiary,
+      shows({ rect: rect(filledOngoing), background: window.getComputedStyle(filledOngoing).backgroundColor }))
+  }
+
+  function checkRailTones() {
+    var running = document.getElementById('rail-cool-running')
+    var awaiting = document.getElementById('rail-cool-awaiting')
+    var runningButton = running.querySelector('.wbp-railButton')
+    var awaitingButton = awaiting.querySelector('.wbp-railButton')
+    var expected = PALETTES.cool
+    metrics['rail-tones'] = {
+      running: { color: window.getComputedStyle(runningButton).color, background: window.getComputedStyle(runningButton).backgroundColor },
+      awaiting: {
+        color: window.getComputedStyle(awaitingButton).color,
+        background: window.getComputedStyle(awaitingButton).backgroundColor,
+        badgeColor: window.getComputedStyle(awaiting.querySelector('.wbp-railBadge')).color,
+      },
+    }
+    check('rail: running tone follows the cool palette', window.getComputedStyle(runningButton).color === expected.ongoing,
+      shows({ got: window.getComputedStyle(runningButton).color, expected: expected.ongoing }))
+    check('rail: awaiting tone uses the palette colour for its solid button and badge',
+      window.getComputedStyle(awaitingButton).backgroundColor === expected.warning
+        && window.getComputedStyle(awaitingButton).color === 'rgb(255, 255, 255)'
+        && window.getComputedStyle(awaiting.querySelector('.wbp-railBadge')).color === expected.warning,
+      shows(metrics['rail-tones'].awaiting))
+  }
+
+  window.__runLayoutChecks = function () {
+    checkWideFooter('footer-no-cost', { glyph: false })
+    checkWideFooter('footer-cost-meter', { glyph: false, costMeter: true })
+    checkWideFooter('footer-no-cost-glyph', { glyph: true })
+    checkCollapsedRail()
+    checkPalettes()
+    checkGlyphPopover()
+    checkRailTones()
+    return { checks: results, metrics: metrics }
+  }
+})()

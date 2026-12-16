@@ -1,0 +1,154 @@
+/*
+ * Layout-relevant excerpts from two installed peer plugins' footer entries,
+ * read from this machine on 2026-12-16:
+ *   - ds-harness-remote 0.6.11  (dist/client.js)
+ *   - dsh-agent-arena   1.20.2  (client.js)
+ *
+ * Only declarations that decide the single-row footer seat contract are kept;
+ * hover/focus/dark-theme rules and unrelated board styles are omitted. Both
+ * plugins style only their own entry and rely on the host row for layout.
+ */
+
+/* ── ds-harness-remote 0.6.11 ─────────────────────────────────────────────── */
+.dshRemoteModeButton {
+  min-height: 36px;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font: inherit;
+}
+.dshRemoteSidebarEntry {
+  box-sizing: border-box;
+  flex: none;
+  width: 36px;
+  min-width: 36px;
+  display: block;
+  margin: 4px 2px;
+}
+.dshRemoteSidebarEntry .dshRemoteModeButton {
+  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  justify-content: center;
+  gap: 0;
+  padding: 0;
+  border-radius: var(--dsw-radius-md, 12px);
+}
+.dshRemoteSidebarEntry.isWide {
+  flex: 0 1 auto;
+  width: fit-content;
+  min-width: 36px;
+  max-width: 100%;
+  height: 42px;
+}
+.dshRemoteSidebarEntry.isWide .dshRemoteModeButton {
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+  height: 42px;
+  justify-content: flex-start;
+  gap: var(--dsh-sidebar-label-gap, 6px);
+  padding: 0 calc(var(--dsh-sidebar-row-padding, 12px) - var(--dsh-sidebar-paint-inset, 3px));
+  border-inline: var(--dsh-sidebar-paint-inset, 3px) solid transparent;
+  background-clip: padding-box;
+  border-radius: var(--dsw-radius-md, 12px);
+  font: inherit;
+  font-size: 14px;
+  line-height: 22px;
+  text-align: start;
+}
+.dshRemoteSidebarLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dshRemoteSidebarEntry.isRail {
+  height: 36px;
+}
+.dshRemoteComputerIcon {
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  color: var(--dsw-alias-label-primary);
+}
+.dshRemoteSidebarEntry.isWide .dshRemoteComputerIcon {
+  width: 16px;
+  height: 16px;
+  flex-basis: 16px;
+}
+
+/* ── dsh-agent-arena 1.20.2 ──────────────────────────────────────────────── */
+.arena-dock-entry {
+  box-sizing: border-box;
+  flex: none;
+  width: 36px;
+  min-width: 36px;
+  display: block;
+  margin: 4px 2px;
+}
+.arena-dock-entry.arena-dock-wide {
+  flex: 0 1 auto;
+  width: fit-content;
+  min-width: 36px;
+  max-width: 100%;
+  height: 42px;
+}
+.arena-dock-button {
+  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-inline: 0;
+  border-radius: var(--dsw-radius-md, 12px);
+  outline: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+}
+.arena-dock-entry.arena-dock-wide .arena-dock-button {
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+  height: 42px;
+  justify-content: flex-start;
+  gap: var(--dsh-sidebar-label-gap, 6px);
+  padding: 0 calc(var(--dsh-sidebar-row-padding, 12px) - var(--dsh-sidebar-paint-inset, 3px));
+  border-inline: var(--dsh-sidebar-paint-inset, 3px) solid transparent;
+  background-clip: padding-box;
+  font-size: 14px;
+  line-height: 22px;
+  text-align: start;
+}
+.arena-dock-glyph {
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.arena-dock-glyph svg {
+  display: block;
+}
+.arena-dock-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

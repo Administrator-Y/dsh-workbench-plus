@@ -1106,6 +1106,71 @@ describe('More tools row', () => {
     assert.equal(rows[1].props.separatorBefore, true)
   })
 
+  it('gives the height-reset row a leading icon in the shared 14px column', () => {
+    // The selected design (option A): a restoring arrow over the bottom-dock
+    // baseline. MenuItemButton reserves its 14px icon column only when `icon`
+    // is supplied; without this prop the reset label started 20px left of every
+    // neighbouring row. Both rows must carry an icon now, and the new one must
+    // stay a currentColor line glyph on the same 16×16 grid as DockGlyph.
+    const result = internals.DockMenuItem({
+      t: (key) => key,
+      getPosition: () => 'bottom',
+      togglePosition: noop,
+      resetHeight: noop,
+      onDismiss: noop,
+    })
+    const rows = result.children[0]
+    assert.equal(rows.length, 2)
+    assert.equal(typeof rows[0].props.icon.type, 'function', 'dock toggle keeps its DockGlyph')
+    assert.equal(rows[1].props.icon.type, internals.ResetHeightGlyph, 'reset row passes ResetHeightGlyph through MenuItemButton icon')
+    assert.deepEqual(rows[1].props.icon.props, {}, 'the glyph needs no per-row props')
+
+    const glyph = internals.ResetHeightGlyph()
+    assert.equal(glyph.type, 'svg')
+    assert.equal(glyph.props.width, '16')
+    assert.equal(glyph.props.height, '16')
+    assert.equal(glyph.props.viewBox, '0 0 16 16')
+    assert.equal(glyph.props.fill, 'none')
+    assert.equal(glyph.props['aria-hidden'], 'true', 'the row label already names the action')
+    const parts = glyph.props.children
+    assert.equal(parts.length, 2, 'arrow + baseline')
+
+    // Restoring (rotate-ccw) arrow, in the selected geometry from the preview.
+    const arrow = parts[0]
+    assert.equal(arrow.type, 'g')
+    assert.equal(arrow.props.transform, 'translate(3.56 1.96) scale(0.37)')
+    assert.equal(arrow.props.stroke, 'currentColor')
+    assert.equal(arrow.props.strokeWidth, '3.05')
+    assert.equal(arrow.props.strokeLinecap, 'round')
+    assert.equal(arrow.props.strokeLinejoin, 'round')
+    const paths = arrow.props.children
+    assert.equal(paths.length, 2)
+    assert.deepEqual(paths.map((path) => path.props.d), [
+      'M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8',
+      'M3 3v5h5',
+    ])
+
+    // The short rounded baseline under the arrow is the bottom panel / default
+    // height mark. Its 50% tint matches the preview and stays theme-aware.
+    const baseline = parts[1]
+    assert.equal(baseline.type, 'rect')
+    assert.equal(baseline.props.x, '3.15')
+    assert.equal(baseline.props.y, '11.8')
+    assert.equal(baseline.props.width, '9.7')
+    assert.equal(baseline.props.height, '1.5')
+    assert.equal(baseline.props.rx, '0.75')
+    assert.equal(baseline.props.fill, 'currentColor')
+    assert.equal(baseline.props.opacity, '0.5')
+
+    // No literal colour may leak in: the first-party menu's itemIcon supplies
+    // --dsw-alias-menu-icon through currentColor in light and dark themes.
+    assert.doesNotMatch(JSON.stringify(glyph), /#[0-9a-f]{3,8}\b|rgb\(|hsl\(/iu)
+    for (const node of [arrow, baseline, ...paths]) {
+      assert.equal(node.props.stroke !== undefined && node.props.stroke !== 'currentColor', false)
+      assert.equal(node.props.fill !== undefined && node.props.fill !== 'currentColor' && node.props.fill !== 'none', false)
+    }
+  })
+
   it('dismisses the menu and toggles the position', () => {
     let dismissed = 0
     let toggled = 0

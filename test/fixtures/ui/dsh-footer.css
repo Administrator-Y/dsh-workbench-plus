@@ -1,0 +1,35 @@
+/*
+ * First-party DSH Desktop 0.3 sidebar footer layout excerpt.
+ *
+ * Source: @deepseek-ai/dsh-client-ui-sidebar/src/client/SidebarRoot.module.css
+ * (the installed 0.3 build on 2026-12-16). Only the layout declarations that
+ * decide how `sidebar.footer.action` occupies the sidebar foot are kept.
+ *
+ * The slot machinery (@deepseek-ai/dsh-client-ui-slots) renders the list outlet
+ * and each entry anchor with inline `display: contents`, so the entries below
+ * are direct flex items of `.footerActions`.
+ */
+.footArea {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+}
+.footerActions {
+  flex: none;
+  min-width: 0;
+  width: 100%;
+  display: flex;
+}
+.settingsArea {
+  flex: none;
+  min-width: 0;
+  width: 100%;
+}
+.collapsed .footerActions {
+  display: flex;
+  justify-content: center;
+  width: auto;
+}
+.collapsed .footArea {
+  align-items: center;
+}

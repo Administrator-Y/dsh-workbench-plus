@@ -1,0 +1,19 @@
+/*
+ * dsh-cost-meter 1.9.117 `client.ui.js` footer rule (decoded from its bundled
+ * stylesheet). This is the only rule in the installed plugin set that turns the
+ * shared `sidebar.footer.action` outlet into a wrapping flex container, and it
+ * applies only while cost-meter's own card is mounted. The fixture includes it
+ * only in the "cost-meter active" case so the regression can compare both.
+ */
+[data-slot="sidebar.footer.action"]:has(>[data-cm-sidebar-card],>[data-slot-item]>[data-cm-sidebar-card]) {
+  display: flex !important;
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-content: flex-start;
+}
+.cm-sidebar-card {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}

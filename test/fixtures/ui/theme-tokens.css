@@ -1,0 +1,37 @@
+/*
+ * Representative DSH alias tokens for computed-style assertions.
+ *
+ * The real aliases resolve per theme in the first-party stylesheet. These are
+ * illustrative light-theme values with the same relationships; the assertions
+ * compare computed colours against these declarations, which is enough to catch
+ * a rule that stops using a palette variable (e.g. a hard-coded stock token).
+ */
+:root {
+  --dsw-alias-label-primary: #1f2329;
+  --dsw-alias-label-secondary: #5c6370;
+  --dsw-alias-label-tertiary: #8f959e;
+  --dsw-alias-label-caption: #8f959e;
+  --dsw-alias-interactive-bg-hover: #f2f3f5;
+  --dsw-alias-interactive-bg-active: #e8eaee;
+  --dsw-alias-state-warn-primary: #f59e0b;
+  --dsw-alias-state-warn-tertiary: #fef3c7;
+  --dsw-alias-state-success-primary: #10b981;
+  --dsw-alias-state-done-primary: #7c3aed;
+  --dsw-alias-state-business-primary: #2563eb;
+  --dsw-alias-state-idle-primary: #d4d4d4;
+  --dsw-alias-state-error-primary: #ef4444;
+  --dsw-alias-brand-primary: #2563eb;
+  --dsw-alias-bg-base: #ffffff;
+  --dsw-alias-bg-layer-1: #ffffff;
+  --dsw-alias-bg-layer-2: #f7f8fa;
+  --dsw-alias-border-l2: #e5e6eb;
+  --dsw-alias-border-l3: #eef0f3;
+  --dsw-alias-border-l4: #d9dce1;
+  --dsw-alias-elevation-prominent: 0 6px 24px rgba(31, 35, 41, 0.12);
+  --dsw-radius-sm: 6px;
+  --dsw-radius-md: 8px;
+  --dsw-radius-lg: 10px;
+  --dsh-sidebar-label-gap: 6px;
+  --dsh-sidebar-row-padding: 12px;
+  --dsh-sidebar-paint-inset: 3px;
+}

@@ -256,7 +256,10 @@ dsh plugin --profile desktop add github:Administrator-Y/dsh-workbench-plus
 
 ```powershell
 cd <插件目录>
-node --test test/shells.test.mjs test/client.test.mjs test/statusbar.test.mjs
+npm test            # 234 条 Node 单测（假 DOM，不启动浏览器）
+npm run test:ui     # 110 项真实浏览器布局/配色回归（headless Chrome/Chromium/Edge）
+npm run verify:pack # 打包内容 + tgz 干净安装校验（不发布）
+npm run verify      # 语法检查 + 以上全部
 ```
 
 只读探测 smoke check（不会启动终端）：
@@ -274,7 +277,10 @@ lib/index.js          # host：terminalController.shells 集成与缓存
 lib/shells.js         # 纯探测/合并逻辑
 lib/client.js         # 浏览器：底部停靠、菜单、拖拽手柄、持久化
 locale/*.json         # 插件页元信息
-test/*.test.mjs       # Node 内置 test runner（当前 41 条）
+test/*.test.mjs       # Node 内置 test runner（当前 234 条）
+scripts/              # 真实浏览器布局回归、打包校验
+test/fixtures/ui/     # 第一方/同行插件 footer CSS 夹具与浏览器断言
+.github/workflows/ci.yml # CI：单测 + 真实浏览器回归 + 打包校验
 docs/                 # DSH 0.2.2-rc.1 兼容性审计、上游 issue 草案
 ```
 
