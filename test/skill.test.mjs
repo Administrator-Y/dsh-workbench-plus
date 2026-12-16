@@ -254,6 +254,25 @@ describe('local-file link skill', () => {
     assert.equal(linkEnabledOf({ linkEnabled: { get: () => true } }), true)
   })
 
+  test('defaults shell auto-detection to on and reads its live config field', async () => {
+    // Terminal auto-detection existed before this switch, so an older profile
+    // (no `shellEnabled`) must keep its appended shells. Only explicit false
+    // turns it off, exactly like the local-file switch.
+    const { shellEnabledOf } = await import('../lib/config.js')
+    assert.equal(shellEnabledOf(undefined), true)
+    assert.equal(shellEnabledOf(null), true)
+    assert.equal(shellEnabledOf({}), true)
+    assert.equal(shellEnabledOf({ shellEnabled: true }), true)
+    assert.equal(shellEnabledOf({ shellEnabled: false }), false)
+    assert.equal(shellEnabledOf({ shellEnabled: 0 }), true)
+    assert.equal(shellEnabledOf({ shellEnabled: '' }), true)
+    assert.equal(shellEnabledOf({ shellEnabled: { get: () => false } }), false)
+    assert.equal(shellEnabledOf({ shellEnabled: { get: () => true } }), true)
+    // The two switches are independent fields: one being off never flips the other.
+    assert.equal(shellEnabledOf({ linkEnabled: false }), true)
+    assert.equal(shellEnabledOf({ linkEnabled: false, shellEnabled: false }), false)
+  })
+
   test('exports the Config schema the settings provider looks for', async () => {
     // The settings provider resolves a plugin's schema off its runtime as
     // `Config`. A plugin without that export never enters the settings
@@ -268,7 +287,7 @@ describe('local-file link skill', () => {
   })
 
 
-  test('marks the switch volatile and keeps its default', async () => {
+  test('marks both switches volatile and keeps their defaults', async () => {
     // `dsh-settings` builds the browser-projected form by walking the schema
     // for nodes carrying the volatile mark. A schema that holds no marked node
     // produces no form, the namespace never reaches the client, and the write
@@ -276,15 +295,17 @@ describe('local-file link skill', () => {
     const { Config, fieldVolatility } = await import('../lib/config.js')
     assert.ok(Config !== undefined, 'the schema exists')
     assert.equal(fieldVolatility, 'configured', 'this schemastery supports the marker')
-    const field = Config.dict.linkEnabled
-    assert.ok(field !== undefined, 'the switch field exists')
-    assert.ok(field.marks.includes('volatile'), 'the field carries the volatile mark')
-    // The mark must be on the node the schema holds, not on a discarded copy:
-    // `.volatile()` returns a new node rather than mutating in place.
-    assert.equal(field.toJSON().meta.volatile, true)
-    // Marking must not drop the default — the projected form and the resolved
-    // config both read it, and an older profile has no stored value.
-    assert.equal(field.defaultValue, true, 'the default survives marking')
+    for (const name of ['linkEnabled', 'shellEnabled']) {
+      const field = Config.dict[name]
+      assert.ok(field !== undefined, `${name} field exists`)
+      assert.ok(field.marks.includes('volatile'), `${name} carries the volatile mark`)
+      // The mark must be on the node the schema holds, not on a discarded copy:
+      // `.volatile()` returns a new node rather than mutating in place.
+      assert.equal(field.toJSON().meta.volatile, true)
+      // Marking must not drop the default — the projected form and the resolved
+      // config both read it, and an older profile has no stored value.
+      assert.equal(field.defaultValue, true, `${name} default survives marking`)
+    }
   })
   test('places Config on the default export the loader mounts', async () => {
     // The loader mounts `exports.default ?? exports` and the settings provider

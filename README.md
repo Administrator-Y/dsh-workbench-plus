@@ -9,6 +9,8 @@ A DSH plugin that supplements four existing surfaces without adding a new sideba
 3. **Local link opening** — a `file:///…` link in a transcript opens on **left click**: formats the sidebar can render (markdown, text, code, images, pdf) open in the **sidebar preview**, everything else goes to the system default application. **Right click** shows **DSH's own file menu**.
 4. **Session status bar** — a footer summary of sessions that are **waiting on you**, **unread**, or **running**, coloured by the strongest one and expandable to a cross-workspace list. Its switches live in **Settings → Workbench Plus**.
 
+The settings page lives in **Settings → Workbench Plus** and has three tabs: **Status bar**, **Local file links**, and **Right sidebar**. The Right sidebar tab contains two switches: **Docking** and **Terminal**.
+
 ## Features
 
 ### Shell auto-detection
@@ -24,6 +26,7 @@ A DSH plugin that supplements four existing surfaces without adding a new sideba
 - Launch arguments are derived per shell: `-NoLogo` for PowerShell 7, `-i` for Git/MSYS2/Cygwin/Nushell, `-d <distro>` for a single WSL distribution (the default distribution is used otherwise).
 - Discovery is cached for 30 seconds and fails open; a WSL timeout never breaks the stock menu.
 - No discovered shell is executed during discovery. The only command is a hidden, read-only, 1.5-second-timeboxed `wsl.exe --list --quiet`.
+- Switch: **Settings → Workbench Plus → Right sidebar → Terminal → Enable terminal auto-detection** (on by default). Off stops this plugin from adding shells to **New terminal**; it only affects entries this plugin adds, and applies the next time the menu is opened — no restart.
 
 > GUI terminal applications (Windows Terminal, Tabby, Cmder, …) are intentionally not supported: they cannot run as an embedded PTY tab.
 
@@ -36,6 +39,7 @@ A DSH plugin that supplements four existing surfaces without adding a new sideba
 - Also in bottom mode, the sidebar's **expand and collapse** button glyphs are rotated 90° clockwise (DSH's own icon reused: the right-edge divider becomes a bottom line), so the style is identical by construction; docking back to the right, or a narrow window, keeps the stock orientation. Only the graphic is transformed — tooltip, shortcut and click behavior stay untouched.
 - **More tools** → **Dock panel to right** restores the original position; a **Reset bottom panel height** row appears while docked.
 - Position and height live in `localStorage` under `dsh.workbench-plus.v1`.
+- Switch: **Settings → Workbench Plus → Right sidebar → Docking → Enable bottom docking** (on by default). Off immediately restores DSH's original right-sidebar layout; the saved position and height are kept and come back when re-enabled. While off the docking rows disappear from **More tools**. No restart.
 - Drag cost: dock variables live on the **frame element** (not `:root`, so a drag frame restyles less of the document); pointer moves only record a coordinate, coalesce in rAF, skip unchanged values and no longer force a layout read on every raw pointer event; the 1s heartbeat and width tracking pause during a drag, and panel/conversation hover hit-testing is suspended. In right mode the plugin no longer publishes a width variable, removing its per-frame contribution to DSH's own width drag (the remaining width cost is first-party conversation/terminal reflow, which this plugin does not replace).
 - Bottom mode is active only at viewport widths ≥ 768px; narrow windows, the drawer sidebar and fullscreen keep DSH's original layout.
 - Collapse/expand, session switches and page reloads keep working.
@@ -99,7 +103,7 @@ when the link can be tied to a Session; otherwise the opener's own verdict stand
 > Check whether the path opens in the current login session first — network shares usually need
 > `net use` or one Explorer visit with remembered credentials — instead of suspecting the plugin.
 
-**The switch covers two halves.** *Settings → Workbench Plus → Local files* turns the takeover off and on. Off restores stock DSH behaviour — a `file:///` click does nothing and right-click shows no file menu — and stops listing the `local-file-links` skill that teaches the model to write such links, so it stops producing them. The change lands on the next turn; **no restart**. Bare paths are untouched: DSH renders them as inline code and previews them itself, with no path on the DOM for this plugin to read.
+**The switch covers two halves.** *Settings → Workbench Plus → Local file links* turns the takeover off and on. Off restores stock DSH behaviour — a `file:///` click does nothing and right-click shows no file menu — and stops listing the `local-file-links` skill that teaches the model to write such links, so it stops producing them. The change lands on the next turn; **no restart**. Bare paths are untouched: DSH renders them as inline code and previews them itself, with no path on the DOM for this plugin to read.
 
 **Limits**:
 
@@ -257,7 +261,7 @@ No build step; `lib/client.js` is a hand-written bundle in DSH's ModuleLoader fo
 ```powershell
 cd <插件目录>
 npm ci              # installs only the local test stub for @deepseek-ai/schemastery
-npm test            # 234 Node unit tests (fake DOM, no browser)
+npm test            # 244 Node unit tests (fake DOM, no browser)
 npm run test:ui     # 110 real-browser layout / palette checks (headless Chrome/Chromium/Edge)
 npm run verify:pack # tarball contents + clean-install verification (does not publish)
 npm run verify      # syntax check + all of the above

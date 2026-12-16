@@ -23,7 +23,7 @@
 | `lib/client.js` | Client 半 | **手写** `window.__ModuleLoader__` bundle，无构建步骤 |
 | `locale/` | 卡片文案 | zh/en JSON |
 | `cordis.patch.yml` | bundle patch | `id` 必须与 `package.json name`、client bundle `id` 三者一致 |
-| `test/` | `node:test` 单测 + `fixtures/ui/` 浏览器回归夹具 | 当前 234 条单测，必须保持全绿 |
+| `test/` | `node:test` 单测 + `fixtures/ui/` 浏览器回归夹具 | 当前 244 条单测，必须保持全绿 |
 | `scripts/` | 发布/浏览器校验脚本 | `ui-layout-check.mjs`（headless Chrome，110 项断言）、`verify-pack.mjs`（打包内容 + 干净安装，不发布） |
 | `.github/workflows/ci.yml` | GitHub Actions | 语法检查 → 单测 → 真实浏览器布局回归 → 打包校验，全部通过才算绿 |
 | `docs/` | 设计与审计文档 | 索引见 `docs/README.md` |
@@ -33,7 +33,7 @@
 ```powershell
 cd D:\dshplugin\dsh-workbench-plus
 npm ci            # 只安装本地测试依赖 @deepseek-ai/schemastery → test/stubs/schemastery（干净 clone / CI 必跑）
-npm test          # node --test test/shells.test.mjs test/client.test.mjs test/statusbar.test.mjs test/skill.test.mjs（234 条）
+npm test          # node --test test/shells.test.mjs test/client.test.mjs test/statusbar.test.mjs test/skill.test.mjs（244 条）
 npm run test:ui   # node scripts/ui-layout-check.mjs —— headless Chrome 真实浏览器布局/配色回归（110 项断言，需本机 Chrome/Chromium/Edge，可用 WBP_CHROME_PATH 覆盖）
 npm run verify:pack # node scripts/verify-pack.mjs —— npm pack 内容白名单 + 干净目录安装 tgz（不发布）
 npm run verify    # check + test + test:ui + verify:pack
@@ -99,6 +99,17 @@ props.useSessionStatus(state => state) // Map<id, {running, pendingInteraction, 
 - **外观系统（0.5.0）**：五套样式（`solid` 白底细边 / `filled` 实心强调 / `dots` 极简圆点 / `gradient` 渐变柔光 / `glyph` 仅图标和数字）× 五套配色（`native` / `default` / `cool` / `soft` / `strong`）× 三种圆角（`pill` / `small` / `square`），全部由 `data-style` / `data-palette` / `data-radius` / `data-solid` 四个属性驱动，改设置只换属性不重注册。**每个 chip 的颜色是固定的**（`--wbp-c` 由 `data-chip` 决定），不再有整条跟随最高优先级的 tone —— 那是 0.4.x 的行为，会导致"关掉某个开关后整条变色"，用户无法记忆颜色含义。`native` 是 0.9.15 新增的默认配色，三个令牌与第一方 StateDot 一致（待确认 `state-warn-primary`、未读 `state-success-primary`、运行中 `label-tertiary`，随主题解析）；`default` / `cool` / `soft` / `strong` 四套预设的色值**保持原样**，所以升级后用户已选的配色不会变 —— 不要改这些旧色值，要改只能改 `native`。旧 `default` 的键名不变、只把显示名从「默认」改成「经典（Classic）」，所以升级前选了「默认」的用户存的值仍是 `default`，界面上看到新名字、颜色不变。`default` 配色仍是基础 `.wbp-bar` 规则本身，所以它没有 `data-palette="default"` 选择器（测试已按此断言）；`native` 有独立的 `[data-palette="native"]` 规则。`glyph` 样式（0.9.16）放在「外观」tab 的「样式」组里而不是圆角（0.9.18 起 tab 叫「会话状态条」、组叫「样式」，避免两个标题都叫「外观样式」）：chip 不画容器与文字，只显示 `.wbp-glyph` 图标（小点 = StateDot 10px 槽 / 6px 核心；运行中 = 复刻的 OngoingLoader 14px 转圈，`.wbp-glyphRotor` / `.wbp-glyphArc`，`prefers-reduced-motion` 下停）加数字；图标和数字取 `--wbp-c`（跟随配色）。选中 `glyph` 时圆角组通过 `choiceGroup(..., disabled)` 置灰并显示 `settingRadiusOff` 提示，已存的 `radius` 值保留、切回其他样式恢复。新增样式/配色/圆角必须同步：`BAR_STYLES` / `BAR_PALETTES` / `BAR_RADII` 常量、`normalizeStatusBar` 的白名单、CSS 规则、以及 `PALETTE_SWATCHES` 的三色预览。
 - **状态条弹层的行标记跟随配色与样式（0.9.19）**：`.wbp-dot` 不再写死第一方令牌，改用 `--wbp-dot-c`（`warning` → `--wbp-a`、`ongoing` → `--wbp-r`、`done` → `--wbp-u`、`idle` → `state-idle-primary`）；`glyph` 样式下 `.wbp-pop[data-style="glyph"] .wbp-dot` 变成 10px 槽位 / 6px 核心的原生小点，`ongoing` 行渲染 14px 转圈（复用 `.wbp-glyphTrack/Rotor/Arc`，`prefers-reduced-motion` 下停）。`.wbp-pop` 与 `.wbp-rail` 各自带 `data-style` / `data-palette` / `data-solid`，配色变量规则的选择器为 `.wbp-bar, .wbp-rail, .wbp-pop` 与 `.wbp-bar[data-palette="x"], .wbp-rail[data-palette="x"], .wbp-pop[data-palette="x"]`；折叠窄条的 `data-tone` 颜色也改用 `--wbp-a/u/r`。改配色变量选择器时同步测试里的匹配正则。
 - **不要用 `bg-layer-1/2/3` 或 `bg-base` 画控件底色**：浅色主题下这四个令牌**全部解析成纯白** `rgb(255,255,255)`，画在白色设置卡片上就是"开关消失"。关闭态的开关轨道用 `state-idle-primary`（浅色 `rgb(212,212,212)` / 深色深灰），计数胶囊用 `interactive-bg-active`，说明块用 `interactive-bg-hover`。只有弹层可以用 `bg-layer-1`，因为它同时有边框和阴影把边界画出来。这个坑真实发生过一次（0.4.1 的开关在浅色下完全不可见，用户以为功能没做），已有回归用例 `never paints a control with a background that equals the card in light mode` 守着。
+
+## 设置页：右侧边栏两个开关（0.9.23）
+
+设置页在 `StatusBarSettings`（`settings.section`）里画自己的 tab strip，现在三页签：`会话状态条`（`tabAppearance`）、`本地文件链接`（`tabFiles`，0.9.23 从「本地文件打开」改名）、`右侧边栏`（`tabSidebar`）。**页签名都是名词，别把 `tabFiles` 改回动词短语；页内文案只说本插件的行为，不替其他侧栏插件表态。**
+
+- 第三页 `SidebarSettings` 两个分组：`停靠`（`sidebarDockSection`）→ `启用底部停靠`（`sidebarDockEnabled` / `sidebarDockEnabledHint`）；`终端`（`sidebarTerminalSection`）→ `启用终端自动识别`（`sidebarShellEnabled` / `sidebarShellEnabledHint`）。两个 `role="switch"` 按钮由 `getDockEnabled()` / `getShellEnabled()` 读状态，`onToggle("dockEnabled" | "shellEnabled", bool)` 写回；`subscribe` 刷新状态。注册 `settings.section` 的 `inject()` 必须同时提供这两个 getter，`DockMenuItem` 的 `inject()` 要有 `getDockEnabled`。
+- 前端偏好（localStorage `dsh.workbench-plus.v1`）：`prefs.dockEnabled` / `prefs.shellEnabled`，在 `normalizePrefs` / `writePrefs` 两处都显式列出；缺省为 `true`，只有严格 `false` 才算关（与 Host `linkEnabledOf` / `shellEnabledOf` 的「not false = on」一致）。不要用 `!!value`：那会把老 profile 的缺省值或脏值误判为关。
+- **底部停靠开关（即时）**：`toggleSetting("dockEnabled", …)` 改 prefs → `persist()` → `applyDockEnabled()`（`prefs.dockEnabled !== false ? dock.start() : dock.dispose()`）→ `notifySettings()`。`dock.dispose()` 的既有清理就是全部回滚：去掉 `data-dsh-dock-position` / 高度 / 宽度变量、`data-dsh-dock-dragging`、对话列 marker、拖拽手柄；清掉心跳 / resize 监听 / rAF / drag 状态。启动时 `ctx.effect` 也先 `applyDockEnabled()` 再返回 `dock.dispose()` 清理：**关闭时开机不 start，`dock.dispose()` 在 `!started` 时直接 return**。关闭期间不清 `prefs.position` / `height`，再次打开走同一个 `dock.start()`，按保存的位置和高度恢复。`togglePosition()` / `resetHeight()` 开头都要 `if (prefs.dockEnabled === false) return`；`DockMenuItem` 在 `getDockEnabled() === false` 时直接 `return null`（两行停靠操作都不渲染，别留灰项）；getter 抛错时 fail-open 仍显示原菜单。别改成卸载/重装 wrapper 或清掉 `DOCK_CSS`：样式表常驻但无属性时是 inert。
+- **终端自动识别开关（Host 侧，下一次 `shells()` 调用生效）**：Config schema（`lib/config.js`）加第二个 volatile 字段 `shellEnabled`（`SHELL_ENABLED_FIELD`，默认 `true`）；`shellEnabledOf(config)` 与 `linkEnabledOf` 同一套活引用解包。`apply(ctx, config)` 给 `installShellDiscovery` 传 `enabled: () => shellEnabledOf(config)`；`patchedShells` **每次调用**都先读这个 predicate，`false`（或读取抛错，fail-open）时直接 `return await original.call(controller, agent, signal)` —— **不探测、不合并、也不移除其他包装器**。开启时仍按原逻辑 `discovery.read()` + `mergeShells`。浏览器用 `syncHostFlag(field, enabled, label)` 泛化旧的 `syncLinkEnabled`（保留 `syncLinkEnabled` / `syncShellEnabled` 两个薄包装，`form.set(field, value)` / `form.mutate` 的键是 `ENTRY_ID`）；`shellEnabled` 写回后 Host 在下一次 `terminalController.shells()`（即下次打开「新建终端」菜单）读到，已打开的菜单不会自己刷新，打开中的终端不受影响。`cordis.patch.yml` 同时 seed `linkEnabled: true` 与 `shellEnabled: true`。`installTerminalKeepMounted`（标签保活）不属于这个开关，继续常开。
+- 测试（`test/client.test.mjs`、`test/statusbar.test.mjs`、`test/shells.test.mjs`、`test/skill.test.mjs`）：prefs 默认 / 往返 / 非法值；`DockMenuItem` 隐藏与 fail-open；运行期关→开→关停靠（DOM marker / 手柄 / 定时器全清、position/height 保留、关时回调 no-op、再开恢复）；`dockEnabled:false` 开机无心跳；shell 开关写 `configForms` 的 `['workbench-plus','shellEnabled',false/true]`；`SidebarSettings` 渲染两个 switch、各自写入对应 key；Host `installShellDiscovery` 的 enabled 开关（off 不读 discovery、抛错回 stock、再开恢复合并）；Config 两字段 volatile / 默认值。
+- 这一版是 **仅本地验证**，未提交/未推送/未发 npm。改完需 `npm run check && npm test && npm run test:ui && npm run verify:pack`，`npm pack` 后用 `plugin_manager install_bundle(file:…)` 安装；需要完全重开 DSH 才加载新的 Host 侧 Config / 包装器（Client 热更新通常只换浏览器半边，Host 的 `shellEnabled` 字段要重启后才出现在真实 runtime schema 里）。
 
 ## 更多工具菜单（右侧栏停靠）
 

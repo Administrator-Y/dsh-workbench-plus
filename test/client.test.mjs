@@ -79,14 +79,18 @@ describe('pure layout helpers', () => {
       height: 420,
       statusBar: bar,
       openMode: om,
+      dockEnabled: true,
+      shellEnabled: true,
     })
     assert.deepEqual(internals.normalizePrefs({ position: 'other', height: -1 }), {
       position: 'right',
       height: null,
       statusBar: bar,
       openMode: om,
+      dockEnabled: true,
+      shellEnabled: true,
     })
-    assert.deepEqual(internals.normalizePrefs(null), { position: 'right', height: null, statusBar: bar, openMode: om })
+    assert.deepEqual(internals.normalizePrefs(null), { position: 'right', height: null, statusBar: bar, openMode: om, dockEnabled: true, shellEnabled: true })
   })
 
 
@@ -127,10 +131,48 @@ describe('pure layout helpers', () => {
     assert.ok(writeStart !== -1, 'writePrefs exists')
     const writeEnd = source.indexOf('function getStorage', writeStart)
     const body = source.slice(writeStart, writeEnd === -1 ? undefined : writeEnd)
-    for (const field of ['position', 'height', 'statusBar', 'openMode']) {
+    for (const field of ['position', 'height', 'statusBar', 'openMode', 'dockEnabled', 'shellEnabled']) {
       assert.ok(body.includes(field + ':'), 'writePrefs must persist ' + field)
     }
   })
+
+  it('round-trips the right-sidebar feature switches and defaults them on', () => {
+    // The two switches on the "right sidebar" tab are durable preferences. An
+    // older profile has neither field, so both must default to on; only an
+    // explicit false turns one off.
+    const map = new Map()
+    const storage = {
+      getItem(key) { return map.has(key) ? map.get(key) : null },
+      setItem(key, value) { map.set(key, value) },
+    }
+    const defaults = internals.normalizePrefs(null)
+    assert.equal(defaults.dockEnabled, true)
+    assert.equal(defaults.shellEnabled, true)
+
+    defaults.dockEnabled = false
+    defaults.shellEnabled = false
+    internals.writePrefs(storage, defaults)
+    const stored = JSON.parse(map.get(internals.STORAGE_KEY))
+    assert.equal(stored.dockEnabled, false)
+    assert.equal(stored.shellEnabled, false)
+    const back = internals.readPrefs(storage)
+    assert.equal(back.dockEnabled, false)
+    assert.equal(back.shellEnabled, false)
+
+    // Non-boolean / missing values never switch a feature off by accident:
+    // the Host readers use the same "only false is off" rule for config.
+    assert.equal(internals.normalizePrefs({ dockEnabled: 0, shellEnabled: 'no' }).dockEnabled, true)
+    assert.equal(internals.normalizePrefs({ dockEnabled: 0, shellEnabled: 'no' }).shellEnabled, true)
+    assert.equal(internals.readPrefs(null).dockEnabled, true)
+    assert.equal(internals.readPrefs(null).shellEnabled, true)
+
+    // Switching one feature does not disturb the other durable fields.
+    const partial = internals.normalizePrefs({ position: 'bottom', height: 420, dockEnabled: false })
+    assert.equal(partial.position, 'bottom')
+    assert.equal(partial.height, 420)
+    assert.equal(partial.shellEnabled, true)
+  })
+
   it('reads and writes preferences without throwing on storage failure', () => {
     const bar = { enabled: true, awaiting: true, unread: true, running: true, today: false, pulse: true, style: 'filled', palette: 'native', radius: 'pill', solid: true }
     const om = internals.defaultOpenMode()
@@ -143,9 +185,9 @@ describe('pure layout helpers', () => {
         map.set(key, value)
       },
     }
-    assert.deepEqual(internals.readPrefs(storage), { position: 'right', height: null, statusBar: bar, openMode: om })
+    assert.deepEqual(internals.readPrefs(storage), { position: 'right', height: null, statusBar: bar, openMode: om, dockEnabled: true, shellEnabled: true })
     internals.writePrefs(storage, { position: 'bottom', height: 400 })
-    assert.deepEqual(internals.readPrefs(storage), { position: 'bottom', height: 400, statusBar: bar, openMode: om })
+    assert.deepEqual(internals.readPrefs(storage), { position: 'bottom', height: 400, statusBar: bar, openMode: om, dockEnabled: true, shellEnabled: true })
 
     const throwing = {
       getItem() {
@@ -155,9 +197,9 @@ describe('pure layout helpers', () => {
         throw new Error('no storage')
       },
     }
-    assert.deepEqual(internals.readPrefs(throwing), { position: 'right', height: null, statusBar: bar, openMode: om })
+    assert.deepEqual(internals.readPrefs(throwing), { position: 'right', height: null, statusBar: bar, openMode: om, dockEnabled: true, shellEnabled: true })
     assert.doesNotThrow(() => internals.writePrefs(throwing, { position: 'bottom', height: 400 }))
-    assert.deepEqual(internals.readPrefs(null), { position: 'right', height: null, statusBar: bar, openMode: om })
+    assert.deepEqual(internals.readPrefs(null), { position: 'right', height: null, statusBar: bar, openMode: om, dockEnabled: true, shellEnabled: true })
   })
 })
 
@@ -1189,6 +1231,30 @@ describe('More tools row', () => {
     assert.equal(dismissed, 1)
     assert.equal(toggled, 1)
   })
+
+  it('hides every docking row while the bottom-docking switch is off', () => {
+    // The "Right sidebar" settings tab owns a master switch. With it off the
+    // More-tools menu must not offer a "dock" or "reset" entry that would do
+    // nothing. Both rows disappear; the first-party rows around them stay.
+    const base = {
+      t: (key) => `T:${key}`,
+      getPosition: () => 'bottom',
+      togglePosition: noop,
+      resetHeight: noop,
+      onDismiss: noop,
+    }
+    assert.equal(internals.DockMenuItem({ ...base, getDockEnabled: () => false }), null)
+    const on = internals.DockMenuItem({ ...base, getDockEnabled: () => true })
+    assert.equal(on.children[0].length, 2)
+    // A throwing getter fails open to the familiar rows rather than making the
+    // whole menu vanish.
+    const noisy = internals.DockMenuItem({ ...base, getDockEnabled: () => { throw new Error('prefs unreadable') } })
+    assert.equal(noisy.children[0].length, 2)
+    // Components constructed without the new getter (older tests / hosts) keep
+    // the previous always-visible behaviour.
+    const legacy = internals.DockMenuItem(base)
+    assert.equal(legacy.children[0].length, 2)
+  })
 })
 
 describe('plugin wiring', () => {
@@ -2051,6 +2117,95 @@ describe('dock controller DOM lifecycle', () => {
       assert.equal(env.clock.intervals.size, 0)
       assert.equal(env.MutationObserver.instances[0].disconnectCalls, 1)
       assert.equal((env.window._listeners.get('resize') ?? []).length, 0)
+    })
+  })
+
+  it('turns the dock off and back on through the right-sidebar switches', () => {
+    const env = createDockEnvironment({ prefs: { position: 'bottom', height: 420 } })
+    const key = 'dsh.workbench-plus.v1'
+    withFakeGlobals(env.globals, () => {
+      const ctx = createClientCtx()
+      const writes = []
+      ctx.configForms = {
+        get(id) {
+          return {
+            set(field, value) {
+              writes.push([id, field, value])
+              return Promise.resolve(true)
+            },
+          }
+        },
+      }
+      client.apply(ctx)
+      const registrations = ctx.slots.state.registrations
+      const settings = registrations.find((entry) => entry.definition.name === 'settings.section').definition.inject()
+      const menu = registrations.find((entry) => entry.definition.name === 'sidebar.right.tab.guide.actions').definition.inject()
+      assert.equal(settings.getDockEnabled(), true)
+      assert.equal(settings.getShellEnabled(), true)
+      assert.equal(menu.getDockEnabled(), true)
+      assert.equal(env.frame.getAttribute('data-dsh-dock-position'), 'bottom')
+
+      // Dock off: all DOM markers, the handle and the heartbeat go away at once.
+      settings.onToggle('dockEnabled', false)
+      assert.equal(settings.getDockEnabled(), false)
+      assert.equal(menu.getDockEnabled(), false)
+      assert.equal(env.frame.hasAttribute('data-dsh-dock-position'), false)
+      assert.equal(env.frame.style.getPropertyValue('--dsh-dock-height'), '')
+      assert.equal(env.center.hasAttribute('data-dsh-dock-center-col'), false)
+      assert.equal(env.column.children.length, 0)
+      assert.equal(env.clock.intervals.size, 0)
+      assert.equal(JSON.parse(env.storage.getItem(key)).dockEnabled, false)
+      // Saved layout survives the switch, so turning it back on restores it.
+      assert.equal(JSON.parse(env.storage.getItem(key)).position, 'bottom')
+      assert.equal(JSON.parse(env.storage.getItem(key)).height, 420)
+
+      // A stale menu callback cannot mutate a disabled feature.
+      menu.togglePosition()
+      menu.resetHeight()
+      assert.equal(JSON.parse(env.storage.getItem(key)).position, 'bottom')
+      assert.equal(JSON.parse(env.storage.getItem(key)).height, 420)
+
+      // Dock on again: the same controller boots back into the saved bottom dock.
+      settings.onToggle('dockEnabled', true)
+      assert.equal(env.frame.getAttribute('data-dsh-dock-position'), 'bottom')
+      assert.equal(env.frame.style.getPropertyValue('--dsh-dock-height'), '420px')
+      assert.equal(env.column.children.length, 1)
+      assert.equal(env.clock.intervals.size, 1)
+
+      // Terminal auto-detection switch: persisted locally and mirrored to the
+      // Host Config under its own field (never mixed with the link switch).
+      settings.onToggle('shellEnabled', false)
+      assert.equal(settings.getShellEnabled(), false)
+      assert.equal(JSON.parse(env.storage.getItem(key)).shellEnabled, false)
+      assert.deepEqual(writes, [['workbench-plus', 'shellEnabled', false]])
+      settings.onToggle('shellEnabled', true)
+      assert.deepEqual(writes, [
+        ['workbench-plus', 'shellEnabled', false],
+        ['workbench-plus', 'shellEnabled', true],
+      ])
+
+      runCleanups(ctx.effects)
+      assert.equal(env.clock.intervals.size, 0)
+      assert.equal(env.frame.hasAttribute('data-dsh-dock-position'), false)
+    })
+  })
+
+  it('boots without a dock when the saved switch is off, then restores it when switched on', () => {
+    const env = createDockEnvironment({ prefs: { position: 'bottom', height: 420, dockEnabled: false } })
+    withFakeGlobals(env.globals, () => {
+      const ctx = createClientCtx()
+      client.apply(ctx)
+      // Nothing of the dock is applied; in particular no heartbeat is running.
+      assert.equal(env.frame.hasAttribute('data-dsh-dock-position'), false)
+      assert.equal(env.column.children.length, 0)
+      assert.equal(env.clock.intervals.size, 0)
+      assert.equal(env.MutationObserver.instances.length, 0)
+      const settings = ctx.slots.state.registrations.find((entry) => entry.definition.name === 'settings.section').definition.inject()
+      assert.equal(settings.getDockEnabled(), false)
+      settings.onToggle('dockEnabled', true)
+      assert.equal(env.frame.getAttribute('data-dsh-dock-position'), 'bottom')
+      assert.equal(env.frame.style.getPropertyValue('--dsh-dock-height'), '420px')
+      assert.equal(env.clock.intervals.size, 1)
     })
   })
 

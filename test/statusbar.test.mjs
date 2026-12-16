@@ -690,10 +690,12 @@ describe('status bar styles', () => {
 
     // And the guard that silently swallowed the failure is gone in spirit:
     // the call site must actually reach the service.
-    const call = source.indexOf('function syncLinkEnabled')
-    assert.ok(call !== -1, 'the switch is mirrored')
+    const call = source.indexOf('function syncHostFlag')
+    assert.ok(call !== -1, 'the shared Host-sync helper is present')
     const body = source.slice(call, call + 600)
     assert.match(body, /ctx\.configForms\.get\(ENTRY_ID\)/u)
+    assert.match(source, /function syncLinkEnabled\(enabled\)/u, 'the link switch is mirrored')
+    assert.match(source, /function syncShellEnabled\(enabled\)/u, 'the terminal switch is mirrored')
   })
   it('addresses the config form by loader entry id, not package name', () => {
     // configForms keys a form by the `id` on the loader row. That row reads
@@ -720,6 +722,7 @@ describe('status bar styles', () => {
     assert.match(patch, new RegExp('- id: ' + internals.ENTRY_ID + '\\b', 'u'), 'patch declares the entry id')
     assert.match(patch, /name: dsh-workbench-plus/u, 'and the package name on the same row')
     assert.match(patch, /linkEnabled: true/u, 'and seeds the switch so apply() receives it')
+    assert.match(patch, /shellEnabled: true/u, 'and seeds the terminal auto-detection switch')
   })
   it('names the extensions each group claims in a hover target', () => {
     // A group called "Code" could plausibly hold anything, so the mapping has
@@ -1288,13 +1291,19 @@ describe('settings tabs', () => {
     assert.doesNotMatch(css, /\.wbp-tabs\s+[^{]*\.wbp-seg/u, 'the strip is not the segmented control')
   })
 
-  it('names both tabs in every locale', () => {
+  it('names all three tabs in every locale', () => {
     for (const dict of [internals.zh, internals.en]) {
       assert.equal(typeof dict.tabAppearance, 'string')
       assert.equal(typeof dict.tabFiles, 'string')
+      assert.equal(typeof dict.tabSidebar, 'string')
       assert.ok(dict.tabAppearance.length > 0)
       assert.ok(dict.tabFiles.length > 0)
+      assert.ok(dict.tabSidebar.length > 0)
     }
+    assert.equal(internals.zh.tabFiles, '本地文件链接')
+    assert.equal(internals.en.tabFiles, 'Local file links')
+    assert.equal(internals.zh.tabSidebar, '右侧边栏')
+    assert.equal(internals.en.tabSidebar, 'Right sidebar')
   })
 
   it('does not repeat the tab title as the first group heading', () => {
@@ -1355,6 +1364,8 @@ describe('settings inject surface', () => {
       'subscribePreview:',
       'getOpenMode:',
       'onOpenMode:',
+      'getDockEnabled:',
+      'getShellEnabled:',
     ]) {
       assert.ok(segment.includes(key), 'the inject factory must supply ' + key)
     }
@@ -1387,5 +1398,85 @@ describe('local-file settings state', () => {
     assert.match(slice, /subscribe: props\.subscribe/u, 'subscribe is threaded through')
     assert.match(slice, /getOpenMode: props\.getOpenMode/u)
     assert.match(slice, /onOpenMode: props\.onOpenMode/u)
+  })
+})
+
+describe('right-sidebar feature switches', () => {
+  /** Flatten the fake React element tree into a list of element nodes. */
+  function collect(node, out = []) {
+    if (Array.isArray(node)) {
+      for (const child of node) collect(child, out)
+      return out
+    }
+    if (node === null || node === undefined || typeof node !== 'object') return out
+    out.push(node)
+    if (node.children !== undefined) collect(node.children, out)
+    return out
+  }
+
+  it('renders the docking and terminal switches from the injected state and writes through onToggle', () => {
+    const calls = []
+    const tree = internals.SidebarSettings({
+      t: (key) => `T:${key}`,
+      getDockEnabled: () => true,
+      getShellEnabled: () => false,
+      subscribe: () => () => {},
+      onToggle: (key, value) => calls.push([key, value]),
+    })
+    const nodes = collect(tree)
+    const buttons = nodes.filter((node) => node.type === 'button' && node.props.role === 'switch')
+    assert.equal(buttons.length, 2, 'two independent switches')
+    assert.equal(buttons[0].props['aria-label'], 'T:sidebarDockEnabled')
+    assert.equal(buttons[0].props['aria-checked'], 'true')
+    assert.equal(buttons[1].props['aria-label'], 'T:sidebarShellEnabled')
+    assert.equal(buttons[1].props['aria-checked'], 'false')
+
+    // Each switch writes only its own top-level feature key: the dock switch
+    // must not touch the shell flag and vice versa.
+    buttons[0].props.onClick()
+    assert.deepEqual(calls, [['dockEnabled', false]])
+    buttons[1].props.onClick()
+    assert.deepEqual(calls, [['dockEnabled', false], ['shellEnabled', true]])
+
+    const labels = nodes
+      .filter((node) => node.type === 'span' && node.props.className === 'wbp-settingLabel')
+      .map((node) => node.children[0])
+    assert.deepEqual(labels, ['T:sidebarDockEnabled', 'T:sidebarShellEnabled'])
+    const titles = nodes
+      .filter((node) => node.type === 'div' && node.props.className === 'wbp-sectionTitle')
+      .map((node) => node.children[0])
+    assert.deepEqual(titles, ['T:sidebarDockSection', 'T:sidebarTerminalSection'])
+  })
+
+  it('wires the third tab and both feature getters into the settings page', () => {
+    const source = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
+    assert.match(source, /tabOf\("appearance", "tabAppearance"\),\s*tabOf\("files", "tabFiles"\),\s*tabOf\("sidebar", "tabSidebar"\)/u, 'three tabs in the strip')
+    assert.match(source, /activeTab === "sidebar" \? sidebarPanel/u, 'the third tab renders its panel')
+    const mount = source.indexOf('React.createElement(SidebarSettings')
+    assert.ok(mount !== -1, 'the page mounts SidebarSettings')
+    const slice = source.slice(mount, mount + 420)
+    assert.match(slice, /getDockEnabled: props\.getDockEnabled/u)
+    assert.match(slice, /getShellEnabled: props\.getShellEnabled/u)
+    assert.match(slice, /subscribe: props\.subscribe/u)
+    assert.match(slice, /onToggle: props\.onToggle/u)
+    // The settings registration supplies both getters; without them the panel
+    // would always render the defaults and never reflect a stored choice.
+    const reg = source.indexOf('id: "workbench-plus"')
+    const segment = source.slice(reg, reg + 950)
+    assert.match(segment, /getDockEnabled: getDockEnabled/u)
+    assert.match(segment, /getShellEnabled: getShellEnabled/u)
+  })
+
+  it('keeps both switch labels and hints short and scoped to this plugin', () => {
+    assert.equal(internals.zh.sidebarDockSection, '停靠')
+    assert.equal(internals.zh.sidebarTerminalSection, '终端')
+    assert.equal(internals.zh.sidebarDockEnabled, '启用底部停靠')
+    assert.equal(internals.zh.sidebarDockEnabledHint, '关闭后不再将面板停靠到底部。')
+    assert.equal(internals.zh.sidebarShellEnabled, '启用终端自动识别')
+    assert.equal(internals.zh.sidebarShellEnabledHint, '关闭后本插件不再向「新建终端」补充 Shell。')
+    assert.equal(internals.en.sidebarDockEnabled, 'Enable bottom docking')
+    assert.equal(internals.en.sidebarShellEnabled, 'Enable terminal auto-detection')
+    assert.match(internals.zh.sidebarShellEnabledHint, /本插件/u, 'the terminal hint speaks for this plugin only')
+    assert.match(internals.zh.sidebarDockEnabledHint, /面板/u)
   })
 })

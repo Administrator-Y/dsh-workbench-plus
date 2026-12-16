@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
+import { readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -236,6 +237,53 @@ describe('installShellDiscovery', () => {
     assert.equal(controller.shells, original)
     const afterRestore = await controller.shells({}, undefined)
     assert.deepEqual(afterRestore.map((item) => item.name), ['cmd.exe'])
+  })
+
+  it('serves the untouched upstream list while its switch is off and follows live changes', async () => {
+    // The switch is checked on every call, so the browser can turn terminal
+    // auto-detection off/on without a remount. With it off the wrapper must not
+    // even run discovery and must return exactly what the upstream method
+    // returns (other plugins' wrappers included), never removing their entries.
+    let mode = 'on'
+    let reads = 0
+    const controller = { config: {}, shells: async () => stock }
+    const restore = installShellDiscovery(controller, {
+      discovery: { read: async () => { reads += 1; return extras } },
+      enabled: () => {
+        if (mode === 'throw') throw new Error('config unreadable')
+        return mode === 'on'
+      },
+      log: { info() {}, warn() {} },
+      platform: 'win32',
+    })
+
+    let list = await controller.shells({}, undefined)
+    assert.deepEqual(list.map((item) => item.name), ['cmd.exe', 'Git Bash'])
+    assert.equal(reads, 1)
+
+    mode = 'off'
+    list = await controller.shells({}, undefined)
+    assert.deepEqual(list.map((item) => item.name), ['cmd.exe'], 'stock list only while off')
+    assert.equal(reads, 1, 'discovery is skipped entirely while off')
+
+    mode = 'throw'
+    list = await controller.shells({}, undefined)
+    assert.deepEqual(list.map((item) => item.name), ['cmd.exe'], 'an unreadable switch fails open to stock')
+    assert.equal(reads, 1)
+
+    mode = 'on'
+    list = await controller.shells({}, undefined)
+    assert.deepEqual(list.map((item) => item.name), ['cmd.exe', 'Git Bash'], 'switching back on merges again')
+    assert.equal(reads, 2)
+
+    restore()
+  })
+
+  it('is wired to the live shellEnabled config by the Host entry', () => {
+    const source = readFileSync(new URL('../lib/index.js', import.meta.url), 'utf8')
+    assert.match(source, /enabled: \(\) => shellEnabledOf\(config\)/u, 'apply passes a live predicate')
+    assert.match(source, /if \(!shellEnabledOf\(config\)\)/u, 'boot logs when the feature is off')
+    assert.match(source, /export \{ Config, LINK_ENABLED_FIELD, SHELL_ENABLED_FIELD, linkEnabledOf, shellEnabledOf \}/u)
   })
 
   it('replaces a stale patch instead of stacking wrappers', async () => {
