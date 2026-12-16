@@ -26,11 +26,28 @@ jobs:
         with:
           node-version: 24
 
+      - name: Install local test dependency
+        run: npm ci --no-audit --no-fund
+
       - name: Syntax check
         run: npm run check
 
       - name: Unit tests
-        run: npm test
+        shell: bash
+        run: |
+          set +e
+          npm test > /tmp/unit.log 2>&1
+          status=$?
+          if [ "$status" -ne 0 ]; then
+            grep -nE '✖|AssertionError|expected|actual|operator|failing tests|not ok|Error|code:' /tmp/unit.log | head -n 30 | while IFS= read -r line; do
+              line=${line//%/%25}
+              line=${line//$'\r'/'%0D'}
+              echo "::error title=unit::$line"
+            done
+          else
+            tail -n 8 /tmp/unit.log
+          fi
+          exit "$status"
 
       - name: Confirm headless browser for layout regression
         run: |
@@ -51,7 +68,35 @@ jobs:
           sudo apt-get install -y --no-install-recommends fonts-noto-cjk fonts-dejavu-core
 
       - name: Real-browser layout regression
-        run: npm run test:ui
+        shell: bash
+        run: |
+          set +e
+          npm run test:ui > /tmp/ui.log 2>&1
+          status=$?
+          if [ "$status" -ne 0 ]; then
+            tail -n 60 /tmp/ui.log | while IFS= read -r line; do
+              line=${line//%/%25}
+              line=${line//$'\r'/'%0D'}
+              echo "::error title=ui::$line"
+            done
+          else
+            tail -n 4 /tmp/ui.log
+          fi
+          exit "$status"
 
       - name: Pack tarball and verify clean install
-        run: npm run verify:pack
+        shell: bash
+        run: |
+          set +e
+          npm run verify:pack > /tmp/pack.log 2>&1
+          status=$?
+          if [ "$status" -ne 0 ]; then
+            tail -n 45 /tmp/pack.log | while IFS= read -r line; do
+              line=${line//%/%25}
+              line=${line//$'\r'/'%0D'}
+              echo "::error title=pack::$line"
+            done
+          else
+            tail -n 4 /tmp/pack.log
+          fi
+          exit "$status"
