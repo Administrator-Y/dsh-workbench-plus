@@ -263,7 +263,7 @@ cd <插件目录>
 npm ci              # 仅安装本地测试依赖（@deepseek-ai/schemastery 的 test/stubs 替身）
 npm test            # 253 条 Node 单测（假 DOM，不启动浏览器）
 npm run test:ui     # 121 项真实浏览器布局/配色回归（headless Chrome/Chromium/Edge）
-npm run verify:pack # 打包内容 + tgz 干净安装校验（不发布）
+npm run verify:pack # 市场截图资产 + 打包内容 + tgz 干净安装校验（不发布）
 npm run verify      # 语法检查 + 以上全部
 ```
 

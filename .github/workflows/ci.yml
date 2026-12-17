@@ -56,5 +56,5 @@ jobs:
       - name: Real-browser layout regression
         run: npm run test:ui
 
-      - name: Pack tarball and verify clean install
+      - name: Verify market assets, pack tarball and verify clean install
         run: npm run verify:pack

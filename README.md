@@ -263,7 +263,7 @@ cd <插件目录>
 npm ci              # installs only the local test stub for @deepseek-ai/schemastery
 npm test            # 253 Node unit tests (fake DOM, no browser)
 npm run test:ui     # 121 real-browser layout / palette checks (headless Chrome/Chromium/Edge)
-npm run verify:pack # tarball contents + clean-install verification (does not publish)
+npm run verify:pack # market screenshot assets + tarball contents + clean-install verification (does not publish)
 npm run verify      # syntax check + all of the above
 ```
 

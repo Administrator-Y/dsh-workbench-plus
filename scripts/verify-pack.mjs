@@ -46,7 +46,108 @@ function fail(message) {
   process.exitCode = 1
 }
 
+/** Upstream market (`probe-screenshots.mjs`) accepts at most this many shots. */
+const MAX_MARKET_SCREENSHOTS = 8
+
+/**
+ * Read PNG dimensions from the IHDR chunk, or null when the file is not a PNG.
+ * @param {string} file - absolute path.
+ * @returns {{ width: number, height: number } | null} dimensions.
+ */
+function pngSize(file) {
+  try {
+    const fd = fs.openSync(file, 'r')
+    const header = Buffer.alloc(24)
+    try { fs.readSync(fd, header, 0, header.length, 0) } finally { fs.closeSync(fd) }
+    for (const [index, byte] of [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].entries()) {
+      if (header[index] !== byte) return null
+    }
+    if (header.toString('latin1', 12, 16) !== 'IHDR') return null
+    const width = header.readUInt32BE(16)
+    const height = header.readUInt32BE(20)
+    return width > 0 && height > 0 ? { width, height } : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Validate the repository-only plugin-market assets before releasing.
+ *
+ * The upstream market reads `screenshots.json` from our own repo and requires
+ * 1-8 existing PNG paths relative to the file; anything more makes the whole
+ * screenshot set a "problem" (zero screenshots shown). It also needs the
+ * 180x180 icon the entry points at. `verify-pack` runs in CI, so checking here
+ * blocks a push/PR before the nightly build sees a broken listing.
+ * @returns {boolean} true when every market asset check passes.
+ */
+function checkMarketAssets() {
+  const problems = []
+  const manifestPath = path.join(ROOT, 'screenshots.json')
+  let list = null
+  try {
+    const doc = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
+    list = Array.isArray(doc) ? doc : (doc && Array.isArray(doc.screenshots) ? doc.screenshots : null)
+  } catch (error) {
+    problems.push(`screenshots.json cannot be read as JSON: ${error.message}`)
+  }
+  if (list === null) {
+    if (problems.length === 0) problems.push('screenshots.json must be an array or {"screenshots": [...]}')
+  } else {
+    if (list.length < 1 || list.length > MAX_MARKET_SCREENSHOTS) {
+      problems.push(`screenshots.json declares ${list.length} images; the upstream cap is ${MAX_MARKET_SCREENSHOTS}`)
+    }
+    const declared = new Set()
+    list.forEach((entry, index) => {
+      if (typeof entry !== 'string' || entry.trim() === '') {
+        problems.push(`screenshots[${index}] is not a non-empty path`)
+        return
+      }
+      if (path.isAbsolute(entry) || entry.startsWith('/') || entry.includes('\\') || entry.split('/').includes('..')) {
+        problems.push(`screenshots[${index}] must be a relative forward-slash path inside the repository: ${entry}`)
+        return
+      }
+      if (declared.has(entry)) {
+        problems.push(`screenshots.json repeats ${entry}`)
+        return
+      }
+      declared.add(entry)
+      const file = path.join(ROOT, entry)
+      if (!fs.existsSync(file) || !fs.statSync(file).isFile()) {
+        problems.push(`screenshot file is missing: ${entry}`)
+        return
+      }
+      if (pngSize(file) === null) problems.push(`screenshot is not a valid PNG: ${entry}`)
+    })
+    const onDisk = fs.readdirSync(path.join(ROOT, 'assets'))
+      .filter((name) => /^screenshot-.*\.png$/u.test(name))
+      .map((name) => `assets/${name}`)
+    const orphans = onDisk.filter((file) => !declared.has(file))
+    if (orphans.length > 0) problems.push(`unreferenced screenshot assets: ${orphans.join(', ')}`)
+  }
+
+  const icon = pngSize(path.join(ROOT, 'assets', 'icon-180.png'))
+  if (icon === null) problems.push('assets/icon-180.png is missing or not a valid PNG')
+  else if (icon.width !== 180 || icon.height !== 180) problems.push(`assets/icon-180.png is ${icon.width}x${icon.height}; the market card icon must be 180x180`)
+
+  try {
+    const entry = fs.readFileSync(path.join(ROOT, 'marketplace-entry.yml'), 'utf8')
+    if (!entry.includes('assets/icon-180.png')) problems.push('marketplace-entry.yml icon does not reference assets/icon-180.png')
+    if (!/^category:\s*\S+/mu.test(entry)) problems.push('marketplace-entry.yml is missing category')
+  } catch (error) {
+    problems.push(`marketplace-entry.yml cannot be read: ${error.message}`)
+  }
+
+  if (problems.length > 0) {
+    for (const problem of problems) fail(`market assets: ${problem}`)
+    return false
+  }
+  console.log(`market assets: ${list.length} screenshots (cap ${MAX_MARKET_SCREENSHOTS}), all valid PNGs; icon 180x180; no unreferenced screenshots`)
+  return true
+}
+
 function main() {
+  if (!checkMarketAssets()) return
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'wbp-verify-pack-'))
   try {
