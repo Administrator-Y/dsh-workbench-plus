@@ -193,9 +193,14 @@ function main() {
     const client = fs.readFileSync(path.join(installedDir, 'lib', 'client.js'), 'utf8')
     // Strings as they appear in the shipped source (CSS quotes are escaped in
     // the javascript string literal).
-    const markers = ['installPopoverPlacementFollower', 'popoverShouldShow', ':has(> [data-slot-item] > .wbp-bar)', 'barPopoverPlacement(', 'ResetHeightGlyph', 'SidebarSettings', 'syncShellEnabled', 'wbp-customPalette', 'customPaletteVars']
+    const markers = ['installPopoverPlacementFollower', 'popoverShouldShow', ':has(> [data-slot-item] > .wbp-bar)', 'barPopoverPlacement(', 'createDockSideControl', 'data-wbp-dock-side', 'SidebarSettings', 'syncShellEnabled', 'wbp-customPalette', 'customPaletteVars']
     const absent = markers.filter((marker) => !client.includes(marker))
     if (absent.length > 0) { fail(`installed client.js is missing expected current code: ${absent.join(', ')}`); return }
+    // 0.9.26 retires the More-tools docking rows; the built client must not
+    // ship the old menu component or the guide-action registration id.
+    const retired = ['DockMenuItem', 'ResetHeightGlyph', 'workbench-plus-dock', 'sidebar.right.tab.guide.actions']
+    const lingering = retired.filter((marker) => client.includes(marker))
+    if (lingering.length > 0) { fail(`installed client.js still ships retired menu code: ${lingering.join(', ')}`); return }
     console.log(`clean install: ${installedPkg.name}@${installedPkg.version} from ${entry.filename} (${entry.files.length} files, ${entry.size} bytes)`)
 
     const dry = npm(['pack', '--dry-run', '--json'], ROOT)

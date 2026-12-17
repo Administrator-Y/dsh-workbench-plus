@@ -37,19 +37,19 @@ DSH 工作台增强插件，提供四项互相独立、但都复用原有界面�
 
 ### 右侧栏底部停靠
 
-- 右侧栏起始页 → **更多工具** → **将面板停靠到下方**。
+- 展开右侧栏 → 右上角「分栏」左侧的 **右侧 / 底部** 两态图标，点击即可切换。
 - 底部面板只铺在 **对话区** 的底部（左侧栏保持整列高度，不会被截断），不会横跨整个页面。
 - 底部模式下拖动面板上边缘可调整高度；双击重置为默认高度。对话输入框会自动上移，不会被面板盖住。
 - 底部模式下 guide 入口区会改为**顶部对齐、自动换行、纵向滚动、同行卡片等高**，面板较矮时也能点到所有入口（右侧模式保持 DSH 原布局）。
 - 底部模式下，右侧栏的**展开/收起**按钮图标会**顺时针旋转 90°**（直接复用 DSH 原图标：右栏竖线变成底部横线），与原生图标风格完全一致；切回右侧模式或窄窗口时保持原样。只旋转图形，tooltip、快捷键和点击行为都不变。
-- **更多工具** → **将面板停靠回右侧** 恢复原位置；底部模式下还有 **重置底部面板高度**。
+- **右栏顶栏的 Dock side 控件**：展开的右侧栏在「分栏」左边多一组 **右侧 / 底部** 两态图标；当前项用主题主色标出，点另一项即切换，悬停/聚焦显示「停靠于右侧 / 停靠于底部」提示。它使用现有的 `position`，不依赖开始页是否被其他插件接管；关闭「启用底部停靠」时一起隐藏。DSH 没有公开的顶栏插槽，这个控件通过 `[data-dockkit-strip-chrome]` / `[data-dockkit-split-control]` 定位贴靠，标记缺失时控件不出现（不报错，停靠和原界面仍可用）。它是唯一的位置切换入口；原「更多工具」里的两行停靠 / 重置菜单已移除。
 - 位置和高度保存在当前浏览器 localStorage（键 `dsh.workbench-plus.v1`）。
-- 开关：**设置 → 工作台增强 → 右侧边栏 → 停靠 → 启用底部停靠**（默认开启）。关闭后立即恢复 DSH 原有的右侧栏布局，已保存的位置和高度保留、重新开启后恢复；关闭时「更多工具」里的停靠操作会隐藏，不需要重启。
+- 开关：**设置 → 工作台增强 → 右侧边栏 → 停靠 → 启用底部停靠**（默认开启）。关闭后立即恢复 DSH 原有的右侧栏布局，已保存的位置和高度保留、重新开启后恢复；关闭时右栏顶栏的 Dock side 控件隐藏，不需要重启。
 - 拖动性能：高度/宽度变量只写在 **frame 元素**上（避免每次都让 `:root` 全量重算样式）；指针移动只记录坐标，在 rAF 中合并、数值不变时跳过，不再在每个原始 pointermove 上强制读取布局；拖拽期间暂停 1 秒心跳、跳过宽度同步，并临时关闭面板/对话列的 hover 命中。右侧模式下不再写入宽度变量，减少 DSH 自身宽度拖动时的额外开销（宽度拖动的其余成本来自第一方对对话/终端的实时重排，插件不替换它们）。
 - 底部模式只在窗口宽度 ≥ 768px 时生效；窄窗口、抽屉侧栏和全屏模式仍使用 DSH 原有布局。
 - 支持折叠/展开、切换 Session、刷新页面；高度调整会保留。
 
-> 按设计，本插件**不修改** DSH 内置的“右侧栏 / 右侧边栏”文案；只提供自己的“面板位置”菜单和中性表述。
+> 按设计，本插件**不修改** DSH 内置的“右侧栏 / 右侧边栏”文案；只提供自己的 Dock side 控件和中性表述。
 
 ### 本地链接打开
 
@@ -216,7 +216,7 @@ dsh plugin --profile desktop add github:Administrator-Y/dsh-workbench-plus
 - **完全卸载**：在插件管理页移除，或从 `dependencies` 与 `dsh.profile.bundles` 里删掉 `dsh-workbench-plus`，再执行一次 `pnpm install` 并重启。
 - 禁用或卸载后：
   - `terminalController.shells` 恢复为原方法，Shell 菜单回到 DSH 默认内容；
-  - 底部停靠的 `data-*` 属性、样式、拖拽手柄和 CSS 变量会被清理，右侧栏回到原布局；
+  - 底部停靠的 `data-*` 属性、样式、拖拽手柄、右栏顶栏的 Dock side 控件和 CSS 变量会被清理，右侧栏回到原布局；
   - 本地链接的捕获阶段监听被移除，`file://` 链接回到 DSH 原生（点不动的）行为；
   - localStorage 中的偏好键可以保留，也可以手动删除。
 
@@ -235,6 +235,7 @@ dsh plugin --profile desktop add github:Administrator-Y/dsh-workbench-plus
   - `[data-side="rightbar"]`（仅用于隐藏第一方的右侧栏拖拽柄）
 - 对话区列通过 `[data-rightbar-col]` 的 `previousElementSibling` 定位，并由插件临时打上自有标记 `data-dsh-dock-center-col`；插件卸载时会移除该标记。
 - 底部模式的横向 guide 布局依赖第一方稳定属性 `[data-sidebar-right-guide]` 做作用域（只在该模式下覆盖第一方的居中排列）；属性不存在时样式不生效，退回 DSH 原布局（fail-open）。
+- 右栏顶栏 Dock side 控件没有第一方公开插槽：插件以 `[data-dockkit-strip-chrome]`（顶栏右侧宿主 chrome 容器）与 `[data-dockkit-split-control]`（分栏按钮）为锚点，在自己的根节点 `[data-wbp-dock-side]` 中放两个 `role="radio"` 按钮（`data-wbp-dock-side-pos` = `right` / `bottom`）。插件只监听 `[data-rightbar-col]` 子树的 childList；其他侧栏内容变化不会触发它。顶栏结构改变时控件不出现；停靠与其他功能仍可用（fail-open）。
 - 底部模式的“展开/收起”按钮图标旋转是**纯 CSS**：在 `[data-dsh-dock-position="bottom"]` 下对 `[data-sidebar-right-expand]` / `[data-sidebar-right-toggle]` 的 `svg` 应用 `rotate(90deg) scaleX(-1)`；不改 DOM 节点、不碰 tooltip/aria/快捷键/点击行为，属性或结构变化时规则不命中即 fail-open。
 - 终端补充通过包装 `terminalController.shells()` 实现，卸载时会恢复原方法。若 DSH 后续改变这一内部约定，需要相应调整。
 - `keepMounted` 补丁同样依赖 `sidebarRightTabs` 服务；服务不存在或 definition 被冻结时插件 fail-open，退回 DSH 原生标签页生命周期。
@@ -261,8 +262,8 @@ dsh plugin --profile desktop add github:Administrator-Y/dsh-workbench-plus
 ```powershell
 cd <插件目录>
 npm ci              # 仅安装本地测试依赖（@deepseek-ai/schemastery 的 test/stubs 替身）
-npm test            # 253 条 Node 单测（假 DOM，不启动浏览器）
-npm run test:ui     # 121 项真实浏览器布局/配色回归（headless Chrome/Chromium/Edge）
+npm test            # 256 条 Node 单测（假 DOM，不启动浏览器）
+npm run test:ui     # 128 项真实浏览器布局/配色回归（headless Chrome/Chromium/Edge）
 npm run verify:pack # 市场截图资产 + 打包内容 + tgz 干净安装校验（不发布）
 npm run verify      # 语法检查 + 以上全部
 ```
@@ -282,7 +283,7 @@ lib/index.js          # host：terminalController.shells 集成与缓存
 lib/shells.js         # 纯探测/合并逻辑
 lib/client.js         # 浏览器：底部停靠、菜单、拖拽手柄、持久化
 locale/*.json         # 插件页元信息
-test/*.test.mjs       # Node 内置 test runner（当前 253 条）
+test/*.test.mjs       # Node 内置 test runner（当前 256 条）
 scripts/              # 真实浏览器布局回归、打包校验
 test/fixtures/ui/     # 第一方/同行插件 footer CSS 夹具与浏览器断言
 .github/workflows/ci.yml # CI：单测 + 真实浏览器回归 + 打包校验

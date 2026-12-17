@@ -11,6 +11,8 @@
   --dsw-alias-label-secondary: #5c6370;
   --dsw-alias-label-tertiary: #8f959e;
   --dsw-alias-label-caption: #8f959e;
+  --dsw-alias-tooltip-bg: #1f2329;
+  --dsw-alias-tooltip-label: #ffffff;
   --dsw-alias-interactive-bg-hover: #f2f3f5;
   --dsw-alias-interactive-bg-active: #e8eaee;
   --dsw-alias-state-warn-primary: #f59e0b;

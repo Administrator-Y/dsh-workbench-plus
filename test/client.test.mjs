@@ -1136,145 +1136,24 @@ describe('dock stylesheet', () => {
     assert.match(internals.DOCK_CSS, /\[data-dsh-dock-position="bottom"\] \[data-sidebar-right-toggle\] svg/u)
     assert.match(internals.DOCK_CSS, /transform: rotate\(90deg\) scaleX\(-1\)/u)
   })
-})
 
-describe('More tools row', () => {
-  const noop = () => {}
-
-  it('offers docking to the bottom while on the right', () => {
-    const result = internals.DockMenuItem({
-      t: (key) => `T:${key}`,
-      getPosition: () => 'right',
-      togglePosition: noop,
-      resetHeight: noop,
-      onDismiss: noop,
-    })
-    const rows = result.children[0]
-    assert.equal(rows.length, 1)
-    assert.equal(rows[0].props.children, 'T:dockToBottom')
-  })
-
-  it('offers docking back to the right and a height reset at the bottom', () => {
-    const result = internals.DockMenuItem({
-      t: (key) => `T:${key}`,
-      getPosition: () => 'bottom',
-      togglePosition: noop,
-      resetHeight: noop,
-      onDismiss: noop,
-    })
-    const rows = result.children[0]
-    assert.equal(rows.length, 2)
-    assert.equal(rows[0].props.children, 'T:dockToRight')
-    assert.equal(rows[1].props.children, 'T:resetHeight')
-    assert.equal(rows[1].props.separatorBefore, true)
-  })
-
-  it('gives the height-reset row a leading icon in the shared 14px column', () => {
-    // The selected design (option A): a restoring arrow over the bottom-dock
-    // baseline. MenuItemButton reserves its 14px icon column only when `icon`
-    // is supplied; without this prop the reset label started 20px left of every
-    // neighbouring row. Both rows must carry an icon now, and the new one must
-    // stay a currentColor line glyph on the same 16×16 grid as DockGlyph.
-    const result = internals.DockMenuItem({
-      t: (key) => key,
-      getPosition: () => 'bottom',
-      togglePosition: noop,
-      resetHeight: noop,
-      onDismiss: noop,
-    })
-    const rows = result.children[0]
-    assert.equal(rows.length, 2)
-    assert.equal(typeof rows[0].props.icon.type, 'function', 'dock toggle keeps its DockGlyph')
-    assert.equal(rows[1].props.icon.type, internals.ResetHeightGlyph, 'reset row passes ResetHeightGlyph through MenuItemButton icon')
-    assert.deepEqual(rows[1].props.icon.props, {}, 'the glyph needs no per-row props')
-
-    const glyph = internals.ResetHeightGlyph()
-    assert.equal(glyph.type, 'svg')
-    assert.equal(glyph.props.width, '16')
-    assert.equal(glyph.props.height, '16')
-    assert.equal(glyph.props.viewBox, '0 0 16 16')
-    assert.equal(glyph.props.fill, 'none')
-    assert.equal(glyph.props['aria-hidden'], 'true', 'the row label already names the action')
-    const parts = glyph.props.children
-    assert.equal(parts.length, 2, 'arrow + baseline')
-
-    // Restoring (rotate-ccw) arrow, in the selected geometry from the preview.
-    const arrow = parts[0]
-    assert.equal(arrow.type, 'g')
-    assert.equal(arrow.props.transform, 'translate(3.56 1.96) scale(0.37)')
-    assert.equal(arrow.props.stroke, 'currentColor')
-    assert.equal(arrow.props.strokeWidth, '3.05')
-    assert.equal(arrow.props.strokeLinecap, 'round')
-    assert.equal(arrow.props.strokeLinejoin, 'round')
-    const paths = arrow.props.children
-    assert.equal(paths.length, 2)
-    assert.deepEqual(paths.map((path) => path.props.d), [
-      'M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8',
-      'M3 3v5h5',
-    ])
-
-    // The short rounded baseline under the arrow is the bottom panel / default
-    // height mark. Its 50% tint matches the preview and stays theme-aware.
-    const baseline = parts[1]
-    assert.equal(baseline.type, 'rect')
-    assert.equal(baseline.props.x, '3.15')
-    assert.equal(baseline.props.y, '11.8')
-    assert.equal(baseline.props.width, '9.7')
-    assert.equal(baseline.props.height, '1.5')
-    assert.equal(baseline.props.rx, '0.75')
-    assert.equal(baseline.props.fill, 'currentColor')
-    assert.equal(baseline.props.opacity, '0.5')
-
-    // No literal colour may leak in: the first-party menu's itemIcon supplies
-    // --dsw-alias-menu-icon through currentColor in light and dark themes.
-    assert.doesNotMatch(JSON.stringify(glyph), /#[0-9a-f]{3,8}\b|rgb\(|hsl\(/iu)
-    for (const node of [arrow, baseline, ...paths]) {
-      assert.equal(node.props.stroke !== undefined && node.props.stroke !== 'currentColor', false)
-      assert.equal(node.props.fill !== undefined && node.props.fill !== 'currentColor' && node.props.fill !== 'none', false)
+  it('styles the top-strip Dock side control with theme tokens only', () => {
+    assert.match(internals.DOCK_CSS, /\.wbp-dock-side \{/u)
+    assert.match(internals.DOCK_CSS, /\.wbp-dock-sideBtn\[aria-checked="true"\]/u)
+    assert.match(internals.DOCK_CSS, /\.wbp-dock-sideBtn::after \{/u)
+    assert.match(internals.DOCK_CSS, /content: attr\(data-wbp-dock-tip\)/u)
+    assert.match(internals.DOCK_CSS, /background: var\(--dsw-alias-tooltip-bg\)/u)
+    assert.match(internals.DOCK_CSS, /color: var\(--dsw-alias-tooltip-label\)/u)
+    assert.match(internals.DOCK_CSS, /border-color: var\(--dsw-alias-state-business-primary\)/u)
+    assert.match(internals.DOCK_CSS, /background: color-mix\(in srgb, var\(--dsw-alias-state-business-primary\) 12%, transparent\)/u)
+    assert.match(internals.DOCK_CSS, /@media \(prefers-reduced-motion: reduce\) \{ \.wbp-dock-sideBtn::after \{ transition: none; \} \}/u)
+    for (const selector of ['.wbp-dock-side', '.wbp-dock-sideBtn']) {
+      const block = internals.DOCK_CSS.slice(
+        internals.DOCK_CSS.indexOf(selector),
+        internals.DOCK_CSS.indexOf(selector) + 2600,
+      )
+      assert.doesNotMatch(block.slice(0, selector.length * 12), /#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/iu)
     }
-  })
-
-  it('dismisses the menu and toggles the position', () => {
-    let dismissed = 0
-    let toggled = 0
-    const result = internals.DockMenuItem({
-      t: (key) => key,
-      getPosition: () => 'right',
-      togglePosition: () => {
-        toggled += 1
-      },
-      resetHeight: noop,
-      onDismiss: () => {
-        dismissed += 1
-      },
-    })
-    result.children[0][0].props.onSelect()
-    assert.equal(dismissed, 1)
-    assert.equal(toggled, 1)
-  })
-
-  it('hides every docking row while the bottom-docking switch is off', () => {
-    // The "Right sidebar" settings tab owns a master switch. With it off the
-    // More-tools menu must not offer a "dock" or "reset" entry that would do
-    // nothing. Both rows disappear; the first-party rows around them stay.
-    const base = {
-      t: (key) => `T:${key}`,
-      getPosition: () => 'bottom',
-      togglePosition: noop,
-      resetHeight: noop,
-      onDismiss: noop,
-    }
-    assert.equal(internals.DockMenuItem({ ...base, getDockEnabled: () => false }), null)
-    const on = internals.DockMenuItem({ ...base, getDockEnabled: () => true })
-    assert.equal(on.children[0].length, 2)
-    // A throwing getter fails open to the familiar rows rather than making the
-    // whole menu vanish.
-    const noisy = internals.DockMenuItem({ ...base, getDockEnabled: () => { throw new Error('prefs unreadable') } })
-    assert.equal(noisy.children[0].length, 2)
-    // Components constructed without the new getter (older tests / hosts) keep
-    // the previous always-visible behaviour.
-    const legacy = internals.DockMenuItem(base)
-    assert.equal(legacy.children[0].length, 2)
   })
 })
 
@@ -1317,17 +1196,13 @@ describe('plugin wiring', () => {
       'sidebar.footer.action',
       'settings.section',
       'settings.section.icon',
-      'sidebar.right.tab.guide.actions',
     ])
-    const registered = calls.registered.find(
+    // 0.9.26 retires the "More tools" docking rows: the right-strip Dock side
+    // control is the only position switch and the guide action slot stays free
+    // for other plugins.
+    assert.equal(calls.registered.some(
       (entry) => entry.definition.name === 'sidebar.right.tab.guide.actions',
-    )
-    assert.equal(registered.definition.id, 'workbench-plus-dock')
-    assert.equal(registered.definition.locale, 'workbenchPlus')
-    const injected = registered.definition.inject()
-    assert.equal(typeof injected.getPosition, 'function')
-    assert.equal(typeof injected.togglePosition, 'function')
-    assert.equal(typeof injected.resetHeight, 'function')
+    ), false)
     assert.deepEqual(calls.effects.map((entry) => entry.label), BASE_EFFECT_LABELS)
     assert.equal(typeof calls.effects[0].cleanup, 'function')
   })
@@ -1644,10 +1519,10 @@ describe('terminal keepMounted fail-open', () => {
   })
 })
 
-// == Guide action slot contract ==========================================
+// == Retired More-tools dock rows ======================================
 
-describe('guide action slot contract', () => {
-  it('registers order 30, the locale namespace and the DockMenuItem component', () => {
+describe('retired More-tools dock rows', () => {
+  it('no longer registers any docking action in the guide actions slot', () => {
     const ctx = createClientCtx()
 
     client.apply(ctx)
@@ -1656,48 +1531,43 @@ describe('guide action slot contract', () => {
       'sidebar.footer.action',
       'settings.section',
       'settings.section.icon',
-      'sidebar.right.tab.guide.actions',
     ])
-    const { definition, component } = ctx.slots.state.registrations.find(
+    assert.equal(ctx.slots.state.registrations.some(
       (entry) => entry.definition.name === 'sidebar.right.tab.guide.actions',
-    )
-    assert.equal(definition.name, 'sidebar.right.tab.guide.actions')
-    assert.equal(definition.id, 'workbench-plus-dock')
-    assert.equal(definition.order, 30)
-    assert.equal(definition.locale, 'workbenchPlus')
-    assert.equal(component, internals.DockMenuItem)
-    assert.equal(typeof definition.inject, 'function')
-
-    const props = definition.inject()
-    assert.equal(typeof props.getPosition, 'function')
-    assert.equal(typeof props.togglePosition, 'function')
-    assert.equal(typeof props.resetHeight, 'function')
-    assert.equal(props.getPosition(), 'right')
-    props.togglePosition()
-    assert.equal(props.getPosition(), 'bottom')
-    props.togglePosition()
-    assert.equal(props.getPosition(), 'right')
-    assert.doesNotThrow(() => props.resetHeight())
+    ), false)
+    assert.equal(ctx.slots.state.registrations.some(
+      (entry) => entry.definition.id === 'workbench-plus-dock',
+    ), false)
   })
 
-  it('persists the position toggle when storage is available', () => {
-    const storage = createFakeStorage()
+  it('does not touch or depend on the guide actions slot', () => {
+    const slotInjections = []
+    let guideCalls = 0
+    const slots = {
+      inject(name, factory) {
+        slotInjections.push(name)
+        if (name === 'sidebar.right.tab.guide.actions') {
+          guideCalls += 1
+          throw new Error('the guide action seat is gone')
+        }
+        return factory()
+      },
+      register() {
+        return () => {}
+      },
+    }
+    const ctx = createClientCtx({ slots })
 
-    withFakeGlobals({ localStorage: storage }, () => {
-      const ctx = createClientCtx()
-      client.apply(ctx)
-
-      const props = ctx.slots.state.registrations.find(
-        (entry) => entry.definition.name === 'sidebar.right.tab.guide.actions',
-      ).definition.inject()
-      props.togglePosition()
-      assert.equal(JSON.parse(storage.getItem('dsh.workbench-plus.v1')).position, 'bottom')
-      props.togglePosition()
-      assert.equal(JSON.parse(storage.getItem('dsh.workbench-plus.v1')).position, 'right')
-    })
+    assert.doesNotThrow(() => client.apply(ctx))
+    assert.equal(guideCalls, 0, 'the retired slot is never even injected')
+    assert.deepEqual(slotInjections, [
+      'sidebar.footer.action',
+      'settings.section',
+      'settings.section.icon',
+    ])
   })
 
-  it('does not break startup when slot registration throws', () => {
+  it('does not break startup when another slot registration throws', () => {
     const slotInjections = []
     const warnings = []
     const slots = {
@@ -1724,15 +1594,13 @@ describe('guide action slot contract', () => {
       'sidebar.footer.action',
       'settings.section',
       'settings.section.icon',
-      'sidebar.right.tab.guide.actions',
     ])
     // A host that does not declare a slot never calls `inject`, so a rejection
     // here is a real failure and each seat reports its own case.
-    assert.equal(warnings.length, 4)
+    assert.equal(warnings.length, 3)
     assert.match(String(warnings[0][0]), /status bar registration failed/u)
     assert.match(String(warnings[1][0]), /settings section registration failed/u)
     assert.match(String(warnings[2][0]), /settings icon registration failed/u)
-    assert.match(String(warnings[3][0]), /dock menu registration failed/u)
     assert.deepEqual(ctx.effects.map((entry) => entry.label), BASE_EFFECT_LABELS)
     assert.equal(typeof ctx.effects[0].cleanup, 'function')
   })
@@ -1828,7 +1696,18 @@ function createFakeElement(tagName) {
     appendChild(child) {
       if (child.parentElement !== null) child.parentElement.removeChild(child)
       child.parentElement = element
+      child.isConnected = true
       element.children.push(child)
+      return child
+    },
+    insertBefore(child, reference) {
+      if (reference === null || reference === undefined) return element.appendChild(child)
+      const index = element.children.indexOf(reference)
+      if (index < 0) throw new Error('insertBefore: reference is not a child of the parent')
+      if (child.parentElement !== null) child.parentElement.removeChild(child)
+      child.parentElement = element
+      child.isConnected = true
+      element.children.splice(element.children.indexOf(reference), 0, child)
       return child
     },
     removeChild(child) {
@@ -1847,6 +1726,7 @@ function createFakeElement(tagName) {
     },
     setPointerCapture() {},
     releasePointerCapture() {},
+    focus() {},
   }
   return element
 }
@@ -1864,6 +1744,9 @@ function createFakeDocument(nodes = {}) {
     createElement(tagName) {
       return createFakeElement(tagName)
     },
+    createElementNS(namespace, tagName) {
+      return createFakeElement(tagName)
+    },
     querySelector(selector) {
       if (selector === '[data-rightbar-col]') return nodes.rightbarCol ?? null
       const styleSelector = /^style\[data-plugin-css="(.+)"\]$/u.exec(selector)
@@ -1875,7 +1758,8 @@ function createFakeDocument(nodes = {}) {
       }
       return null
     },
-    querySelectorAll() {
+    querySelectorAll(selector) {
+      if (selector === '[data-dockkit-strip-chrome]') return nodes.dockSideChromes ?? []
       return []
     },
   }
@@ -2030,6 +1914,38 @@ function createDockEnvironment(options = {}) {
   return { document, frame, center, column, storage, clock, raf, MutationObserver, window, globals }
 }
 
+/**
+ * Add one fake Dockkit right-sidebar tab strip: tabs, fill, the host's split
+ * control, and the strip-chrome node the host renders last. Returned pieces are
+ * the anchors the Dock side control must sit between.
+ */
+function attachDockSideStrip(env) {
+  const strip = createFakeElement('div')
+  strip.appendChild(createFakeElement('div'))
+  strip.appendChild(createFakeElement('div'))
+  const split = createFakeElement('span')
+  split.setAttribute('data-dockkit-split-control', '')
+  split.appendChild(createFakeElement('button'))
+  strip.appendChild(split)
+  const chrome = createFakeElement('div')
+  chrome.setAttribute('data-dockkit-strip-chrome', '')
+  chrome.appendChild(createFakeElement('button'))
+  strip.appendChild(chrome)
+  env.document.body.appendChild(strip)
+  if (!Array.isArray(env.document.nodes.dockSideChromes)) env.document.nodes.dockSideChromes = []
+  env.document.nodes.dockSideChromes.push(chrome)
+  return { strip, split, chrome }
+}
+
+/** Dock environment with one or more top-strip fixtures already in the DOM. */
+function createDockSideEnvironment(options = {}) {
+  const env = createDockEnvironment(options)
+  const strips = []
+  const count = options.strips ?? 1
+  for (let index = 0; index < count; index++) strips.push(attachDockSideStrip(env))
+  return { ...env, strips }
+}
+
 /** Install globals for one test and always restore the previous values. */
 function withFakeGlobals(globals, callback) {
   const previous = new Map()
@@ -2085,36 +2001,28 @@ describe('dock controller DOM lifecycle', () => {
       assert.equal(handle.getAttribute('tabindex'), '0')
       assert.equal(handle.getAttribute('aria-label'), 'Resize panel')
 
-      // Frame style changes are observed and the heartbeat is running.
-      assert.equal(env.MutationObserver.instances.length, 1)
-      assert.equal(env.MutationObserver.instances[0].observeCalls.length, 1)
-      assert.deepEqual(env.MutationObserver.instances[0].observeCalls[0].options, {
+      // Frame style changes are observed, the rightbar column is watched for
+      // Dock side chrome, and the heartbeat is running.
+      const frameObserver = env.MutationObserver.instances.find(
+        (instance) => instance.observeCalls[0]?.target === env.frame,
+      )
+      assert.ok(frameObserver !== undefined)
+      assert.equal(frameObserver.observeCalls.length, 1)
+      assert.deepEqual(frameObserver.observeCalls[0].options, {
         attributes: true,
         attributeFilter: ['style'],
       })
+      assert.ok(env.MutationObserver.instances.some(
+        (instance) => instance.observeCalls[0]?.target === env.column,
+      ))
+      assert.equal(env.MutationObserver.instances.length, 2)
       assert.equal(env.clock.intervals.size, 1)
       assert.equal([...env.clock.intervals.values()][0].delay, 1000)
 
       // A heartbeat re-entry is idempotent: no duplicate handle or observer.
       assert.doesNotThrow(() => env.clock.tickAll())
       assert.equal(env.column.children.length, 1)
-      assert.equal(env.MutationObserver.instances.length, 1)
-
-      // The More-tools callbacks drive the live dock controller.
-      const { definition } = ctx.slots.state.registrations.find(
-        (entry) => entry.definition.name === 'sidebar.right.tab.guide.actions',
-      )
-      const props = definition.inject()
-      assert.equal(props.getPosition(), 'bottom')
-      props.togglePosition()
-      assert.equal(props.getPosition(), 'right')
-      assert.equal(env.frame.hasAttribute('data-dsh-dock-position'), false)
-      props.togglePosition()
-      assert.equal(env.frame.getAttribute('data-dsh-dock-position'), 'bottom')
-      assert.equal(
-        JSON.parse(env.storage.getItem('dsh.workbench-plus.v1')).position,
-        'bottom',
-      )
+      assert.equal(env.MutationObserver.instances.length, 2)
 
       // Dispose removes every marker, the stylesheet and the listeners.
       const dockEffect = findEffect(ctx, 'workbench-plus: dock')
@@ -2136,7 +2044,7 @@ describe('dock controller DOM lifecycle', () => {
       assert.equal(env.column.children.length, 0)
       assert.equal(handle.isConnected, false)
       assert.equal(env.clock.intervals.size, 0)
-      assert.equal(env.MutationObserver.instances[0].disconnectCalls, 1)
+      assert.equal(env.MutationObserver.instances.every((instance) => instance.disconnectCalls === 1), true)
       assert.equal((env.window._listeners.get('resize') ?? []).length, 0)
     })
   })
@@ -2160,16 +2068,13 @@ describe('dock controller DOM lifecycle', () => {
       client.apply(ctx)
       const registrations = ctx.slots.state.registrations
       const settings = registrations.find((entry) => entry.definition.name === 'settings.section').definition.inject()
-      const menu = registrations.find((entry) => entry.definition.name === 'sidebar.right.tab.guide.actions').definition.inject()
       assert.equal(settings.getDockEnabled(), true)
       assert.equal(settings.getShellEnabled(), true)
-      assert.equal(menu.getDockEnabled(), true)
       assert.equal(env.frame.getAttribute('data-dsh-dock-position'), 'bottom')
 
       // Dock off: all DOM markers, the handle and the heartbeat go away at once.
       settings.onToggle('dockEnabled', false)
       assert.equal(settings.getDockEnabled(), false)
-      assert.equal(menu.getDockEnabled(), false)
       assert.equal(env.frame.hasAttribute('data-dsh-dock-position'), false)
       assert.equal(env.frame.style.getPropertyValue('--dsh-dock-height'), '')
       assert.equal(env.center.hasAttribute('data-dsh-dock-center-col'), false)
@@ -2177,12 +2082,6 @@ describe('dock controller DOM lifecycle', () => {
       assert.equal(env.clock.intervals.size, 0)
       assert.equal(JSON.parse(env.storage.getItem(key)).dockEnabled, false)
       // Saved layout survives the switch, so turning it back on restores it.
-      assert.equal(JSON.parse(env.storage.getItem(key)).position, 'bottom')
-      assert.equal(JSON.parse(env.storage.getItem(key)).height, 420)
-
-      // A stale menu callback cannot mutate a disabled feature.
-      menu.togglePosition()
-      menu.resetHeight()
       assert.equal(JSON.parse(env.storage.getItem(key)).position, 'bottom')
       assert.equal(JSON.parse(env.storage.getItem(key)).height, 420)
 
@@ -2454,6 +2353,272 @@ describe('dock controller DOM lifecycle', () => {
       )
       assert.equal(remaining.length, 0, 'unload must remove the stylesheet')
       runCleanups(ctx.effects)
+    })
+  })
+})
+
+// == Dock side top-strip control ==========================================
+
+describe('Dock side top-strip control', () => {
+  const rootOf = (strip) => strip.children.find(
+    (child) => child.getAttribute(internals.DOCK_SIDE_ROOT_ATTRIBUTE) !== null,
+  )
+  const buttonOf = (root, position) => root.children.find(
+    (child) => child.getAttribute(internals.DOCK_SIDE_POSITION_ATTRIBUTE) === position,
+  )
+
+  it('inserts a two-state radiogroup immediately left of the split control', () => {
+    const env = createDockSideEnvironment({ prefs: { position: 'right', height: 420 } })
+
+    withFakeGlobals(env.globals, () => {
+      const ctx = createClientCtx()
+      assert.doesNotThrow(() => client.apply(ctx))
+
+      const { strip, split, chrome } = env.strips[0]
+      const root = rootOf(strip)
+      assert.ok(root !== undefined, 'the control is present in the top strip')
+      assert.equal(root.parentElement, strip)
+      assert.equal(root.getAttribute('role'), 'radiogroup')
+      assert.equal(root.getAttribute('aria-label'), internals.en.dockSideLabel)
+      assert.equal(strip.children.indexOf(root), strip.children.indexOf(split) - 1)
+      assert.equal(strip.children.indexOf(root), strip.children.indexOf(chrome) - 2)
+
+      const right = buttonOf(root, 'right')
+      const bottom = buttonOf(root, 'bottom')
+      assert.equal(root.children.length, 2)
+      assert.equal(right.getAttribute('role'), 'radio')
+      assert.equal(bottom.getAttribute('role'), 'radio')
+      assert.equal(right.getAttribute('aria-checked'), 'true')
+      assert.equal(right.getAttribute('tabindex'), '0')
+      assert.equal(right.getAttribute('aria-label'), internals.en.dockSideRight)
+      assert.equal(right.getAttribute(internals.DOCK_SIDE_TIP_ATTRIBUTE), internals.en.dockSideRight)
+      assert.equal(bottom.getAttribute('aria-checked'), 'false')
+      assert.equal(bottom.getAttribute('tabindex'), '-1')
+      assert.equal(bottom.getAttribute('aria-label'), internals.en.dockSideBottom)
+      assert.equal(bottom.getAttribute(internals.DOCK_SIDE_TIP_ATTRIBUTE), internals.en.dockSideBottom)
+
+      // Both buttons carry a real 16px SVG glyph; the right glyph is the one
+      // whose tinted column is the last shape, and the bottom glyph the band.
+      assert.equal(right.children.length, 1)
+      const rightGlyph = right.children[0]
+      assert.equal(rightGlyph.tagName, 'SVG')
+      assert.equal(rightGlyph.getAttribute('viewBox'), '0 0 20 18')
+      assert.equal(rightGlyph.getAttribute('aria-hidden'), 'true')
+      assert.equal(rightGlyph.children.length, 3)
+      assert.match(rightGlyph.children[1].getAttribute('d'), /^M11\.9 1\.8H15\.8/u)
+      assert.match(bottom.children[0].children[1].getAttribute('d'), /^M1\.8 11\.5H18\.2/u)
+      assert.equal(rightGlyph.children.every((node) => {
+        const fill = node.getAttribute('fill')
+        const stroke = node.getAttribute('stroke')
+        return (fill === null || fill === 'none' || fill === 'currentColor')
+          && (stroke === null || stroke === 'currentColor')
+      }), true)
+
+      // The rightbar-column observer exists for live strip changes and the
+      // heartbeat re-entry is idempotent: the group is never duplicated.
+      assert.ok(env.MutationObserver.instances.some(
+        (instance) => instance.observeCalls.some(
+          (call) => call.target === env.column && call.options.childList === true && call.options.subtree === true,
+        ),
+      ))
+      assert.doesNotThrow(() => env.clock.tickAll())
+      assert.equal(strip.children.filter((child) => child === root || child.getAttribute(internals.DOCK_SIDE_ROOT_ATTRIBUTE) !== null).length, 1)
+
+      runCleanups(ctx.effects)
+      assert.equal(strip.children.includes(root), false, 'dispose removes the injected control')
+    })
+  })
+
+  it('click chooses and persists a side on its own', () => {
+    const env = createDockSideEnvironment({ prefs: { position: 'right', height: 420 } })
+    const storageKey = 'dsh.workbench-plus.v1'
+
+    withFakeGlobals(env.globals, () => {
+      const ctx = createClientCtx()
+      client.apply(ctx)
+      const root = rootOf(env.strips[0].strip)
+      const bottom = buttonOf(root, 'bottom')
+      const right = buttonOf(root, 'right')
+      let stopped = 0
+
+      bottom.dispatch('click', { stopPropagation: () => { stopped += 1 } })
+      assert.equal(stopped, 1)
+      assert.equal(env.frame.getAttribute('data-dsh-dock-position'), 'bottom')
+      assert.equal(JSON.parse(env.storage.getItem(storageKey)).position, 'bottom')
+      assert.equal(bottom.getAttribute('aria-checked'), 'true')
+      assert.equal(bottom.getAttribute('tabindex'), '0')
+      assert.equal(right.getAttribute('aria-checked'), 'false')
+      assert.equal(right.getAttribute('tabindex'), '-1')
+
+      right.dispatch('click', {})
+      assert.equal(env.frame.hasAttribute('data-dsh-dock-position'), false)
+      assert.equal(JSON.parse(env.storage.getItem(storageKey)).position, 'right')
+      assert.equal(right.getAttribute('aria-checked'), 'true')
+
+      runCleanups(ctx.effects)
+    })
+  })
+
+  it('moves the selected tab stop and focus with arrow keys', () => {
+    const env = createDockSideEnvironment({ prefs: { position: 'bottom', height: 420 } })
+
+    withFakeGlobals(env.globals, () => {
+      const ctx = createClientCtx()
+      client.apply(ctx)
+      const root = rootOf(env.strips[0].strip)
+      const right = buttonOf(root, 'right')
+      const bottom = buttonOf(root, 'bottom')
+      let focused = null
+      right.focus = () => { focused = 'right' }
+      bottom.focus = () => { focused = 'bottom' }
+      let prevented = 0
+
+      root.dispatch('keydown', { key: 'ArrowLeft', preventDefault: () => { prevented += 1 } })
+      assert.equal(prevented, 1)
+      assert.equal(env.frame.hasAttribute('data-dsh-dock-position'), false)
+      assert.equal(right.getAttribute('aria-checked'), 'true')
+      assert.equal(bottom.getAttribute('aria-checked'), 'false')
+      assert.equal(right.getAttribute('tabindex'), '0')
+      assert.equal(bottom.getAttribute('tabindex'), '-1')
+      assert.equal(focused, 'right')
+
+      root.dispatch('keydown', { key: 'ArrowDown', preventDefault: () => { prevented += 1 } })
+      assert.equal(prevented, 2)
+      assert.equal(env.frame.getAttribute('data-dsh-dock-position'), 'bottom')
+      assert.equal(bottom.getAttribute('aria-checked'), 'true')
+      assert.equal(focused, 'bottom')
+
+      // Other keys stay with the host's shortcuts.
+      root.dispatch('keydown', { key: 'Enter', preventDefault: () => { prevented += 1 } })
+      assert.equal(prevented, 2)
+      assert.equal(env.frame.getAttribute('data-dsh-dock-position'), 'bottom')
+
+      runCleanups(ctx.effects)
+    })
+  })
+
+  it('disappears with the docking master switch and returns with the saved state', () => {
+    const env = createDockSideEnvironment({ prefs: { position: 'bottom', height: 420 } })
+
+    withFakeGlobals(env.globals, () => {
+      const ctx = createClientCtx()
+      client.apply(ctx)
+      const strip = env.strips[0].strip
+      assert.ok(rootOf(strip) !== undefined)
+      const settings = ctx.slots.state.registrations.find(
+        (entry) => entry.definition.name === 'settings.section',
+      ).definition.inject()
+
+      settings.onToggle('dockEnabled', false)
+      assert.equal(rootOf(strip), undefined)
+      assert.equal(env.frame.hasAttribute('data-dsh-dock-position'), false)
+      assert.equal(env.clock.intervals.size, 0)
+
+      settings.onToggle('dockEnabled', true)
+      const restarted = rootOf(strip)
+      assert.ok(restarted !== undefined)
+      assert.equal(buttonOf(restarted, 'bottom').getAttribute('aria-checked'), 'true')
+      assert.equal(buttonOf(restarted, 'right').getAttribute('aria-checked'), 'false')
+      assert.equal(buttonOf(restarted, 'bottom').getAttribute('tabindex'), '0')
+      assert.equal(buttonOf(restarted, 'right').getAttribute('tabindex'), '-1')
+      assert.equal(env.frame.getAttribute('data-dsh-dock-position'), 'bottom')
+
+      runCleanups(ctx.effects)
+      assert.equal(rootOf(strip), undefined)
+    })
+  })
+
+  it('reacts to a strip arriving later and removes its control when the pane moves chrome away', () => {
+    const env = createDockEnvironment({ prefs: { position: 'right', height: 420 } })
+
+    withFakeGlobals(env.globals, () => {
+      const ctx = createClientCtx()
+      client.apply(ctx)
+      const columnObserver = env.MutationObserver.instances.find(
+        (instance) => instance.observeCalls.some((call) => call.target === env.column),
+      )
+      assert.ok(columnObserver !== undefined)
+      assert.equal(env.document.nodes.dockSideChromes, undefined)
+
+      const added = attachDockSideStrip(env)
+      columnObserver.callback()
+      assert.equal(env.raf.pending.size, 1, 'strip mutations coalesce into one frame')
+      env.raf.flush()
+      let root = rootOf(added.strip)
+      assert.ok(root !== undefined)
+      assert.equal(buttonOf(root, 'right').getAttribute('aria-checked'), 'true')
+
+      // A split or pane move removes chrome from this strip: the injected
+      // control must go with it, not linger on the wrong pane.
+      added.strip.removeChild(added.chrome)
+      env.document.nodes.dockSideChromes.length = 0
+      columnObserver.callback()
+      env.raf.flush()
+      assert.equal(added.strip.children.includes(root), false)
+      assert.equal(root.isConnected, false)
+
+      // Re-adding chrome after a pane layout change brings the control back.
+      const chrome = createFakeElement('div')
+      chrome.setAttribute('data-dockkit-strip-chrome', '')
+      added.strip.appendChild(chrome)
+      env.document.nodes.dockSideChromes.push(chrome)
+      columnObserver.callback()
+      env.raf.flush()
+      root = rootOf(added.strip)
+      assert.ok(root !== undefined)
+      assert.equal(added.strip.children.indexOf(root), added.strip.children.indexOf(added.split) - 1)
+
+      runCleanups(ctx.effects)
+      assert.equal(rootOf(added.strip), undefined)
+    })
+  })
+
+  it('controls every retained session strip and keeps them all in sync', () => {
+    const env = createDockSideEnvironment({ strips: 2, prefs: { position: 'right', height: 420 } })
+
+    withFakeGlobals(env.globals, () => {
+      const ctx = createClientCtx()
+      client.apply(ctx)
+      const roots = env.strips.map(({ strip }) => rootOf(strip))
+      assert.equal(roots.every((root) => root !== undefined), true)
+      assert.equal(roots[0] === roots[1], false)
+      buttonOf(roots[0], 'bottom').dispatch('click', {})
+      for (const root of roots) {
+        assert.equal(buttonOf(root, 'bottom').getAttribute('aria-checked'), 'true')
+        assert.equal(buttonOf(root, 'right').getAttribute('aria-checked'), 'false')
+      }
+      env.clock.tickAll()
+      assert.equal(env.strips.reduce((count, { strip }) => count + strip.children.filter(
+        (child) => child.getAttribute(internals.DOCK_SIDE_ROOT_ATTRIBUTE) !== null,
+      ).length, 0), 2)
+      assert.equal(env.frame.getAttribute('data-dsh-dock-position'), 'bottom')
+      runCleanups(ctx.effects)
+    })
+  })
+
+  it('fails open when the private strip query is unavailable or throws', () => {
+    const env = createDockSideEnvironment({ prefs: { position: 'bottom', height: 420 } })
+    env.document.querySelectorAll = () => {
+      throw new Error('private DOM changed')
+    }
+
+    withFakeGlobals(env.globals, () => {
+      const ctx = createClientCtx()
+      assert.doesNotThrow(() => client.apply(ctx))
+      // Docking and the rest of the plugin keep working without the control.
+      assert.equal(env.frame.getAttribute('data-dsh-dock-position'), 'bottom')
+      assert.equal(env.clock.intervals.size, 1)
+      // The positions still switch through the Dock side control callbacks when
+      // the DOM exposes them; stripping the private strip must not break docking.
+      const settings = ctx.slots.state.registrations.find(
+        (entry) => entry.definition.name === 'settings.section',
+      ).definition.inject()
+      assert.equal(settings.getDockEnabled(), true)
+      settings.onToggle('dockEnabled', false)
+      assert.equal(env.frame.hasAttribute('data-dsh-dock-position'), false)
+      settings.onToggle('dockEnabled', true)
+      assert.equal(env.frame.getAttribute('data-dsh-dock-position'), 'bottom')
+      assert.doesNotThrow(() => runCleanups(ctx.effects))
     })
   })
 })

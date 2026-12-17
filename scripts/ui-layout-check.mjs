@@ -61,8 +61,10 @@ async function loadBarCss() {
     throw new Error(`unexpected client module: ${name}`)
   })
   const css = client?.__internals?.BAR_CSS
+  const dockCss = client?.__internals?.DOCK_CSS
   if (typeof css !== 'string' || css.length < 1_000) throw new Error('BAR_CSS missing from lib/client.js internals')
-  return css
+  if (typeof dockCss !== 'string' || dockCss.length < 1_000) throw new Error('DOCK_CSS missing from lib/client.js internals')
+  return `${dockCss}\n${css}`
 }
 
 const CHIP_LABELS = { awaiting: '待确认', unread: '未读', running: '运行中', today: '今日' }
@@ -177,6 +179,26 @@ function popoverHtml(palette, style = 'filled', custom = null) {
     + `<div class="wbp-popBody">${body}</div></div></div>`
 }
 
+/** The CSS-only shape of the right-sidebar top-strip Dock side radiogroup. */
+function dockSideSampleHtml() {
+  const rightGlyph = '<svg viewBox="0 0 20 18" width="16" height="16" fill="none" aria-hidden="true">'
+    + '<rect x="1.8" y="1.8" width="16.4" height="14.4" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.35"/>'
+    + '<path d="M11.9 1.8H15.8A2.4 2.4 0 0 1 18.2 4.2V13.8A2.4 2.4 0 0 1 15.8 16.2H11.9Z" fill="currentColor" fill-opacity=".28"/>'
+    + '<path d="M11.9 1.8V16.2" fill="none" stroke="currentColor" stroke-width="1.25"/></svg>'
+  const bottomGlyph = '<svg viewBox="0 0 20 18" width="16" height="16" fill="none" aria-hidden="true">'
+    + '<rect x="1.8" y="1.8" width="16.4" height="14.4" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.35"/>'
+    + '<path d="M1.8 11.5H18.2V13.8A2.4 2.4 0 0 1 15.8 16.2H4.2A2.4 2.4 0 0 1 1.8 13.8Z" fill="currentColor" fill-opacity=".28"/>'
+    + '<path d="M1.8 11.5H18.2" fill="none" stroke="currentColor" stroke-width="1.25"/></svg>'
+  return '<span class="fake-tab active">文件</span><span class="fake-tab">任务</span>'
+    + '<span class="fake-fill"></span>'
+    + '<span class="wbp-dock-side" id="dock-side-sample" role="radiogroup" aria-label="停靠位置">'
+    + `<button type="button" class="wbp-dock-sideBtn" id="dock-side-right" role="radio" aria-checked="true" aria-label="停靠于右侧" data-wbp-dock-side-pos="right" data-wbp-dock-tip="停靠于右侧" tabindex="0">${rightGlyph}</button>`
+    + `<button type="button" class="wbp-dock-sideBtn" id="dock-side-bottom" role="radio" aria-checked="false" aria-label="停靠于底部" data-wbp-dock-side-pos="bottom" data-wbp-dock-tip="停靠于底部" tabindex="-1">${bottomGlyph}</button>`
+    + '</span>'
+    + '<span class="fake-split" aria-hidden="true"></span>'
+    + '<span class="fake-chrome" aria-hidden="true"><i></i><i></i><i></i></span>'
+}
+
 function buildHarnessHtml(barCss) {
   // Harness-only shell: sidebar frame, stage layout and representative colors
   // that do not come from the stylesheet under test. Kept clearly separate from
@@ -214,6 +236,13 @@ h2 { font: 600 12px/1.4 Consolas, ui-monospace, monospace; color: #444; margin: 
 .pop-grid { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
 .pop-case { width: 372px; }
 .pop-grid .wbp-pop { position: relative !important; left: auto !important; bottom: auto !important; max-height: none; width: 360px !important; }
+.dock-side-strip { display: flex; align-items: center; gap: 4px; width: 520px; height: 38px; padding: 10px 6px 0 10px; border: 1px solid #dfe3e8; border-radius: 8px; background: var(--dsw-alias-bg-base); }
+.fake-tab { display: inline-flex; align-items: center; height: 28px; padding: 0 10px; border-radius: 6px; font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.fake-tab.active { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
+.fake-fill { flex: 1 1 0; min-width: 0; }
+.fake-split { flex: none; width: 28px; height: 28px; border-radius: 6px; background: var(--dsw-alias-bg-layer-2); }
+.fake-chrome { display: flex; flex: none; gap: 4px; }
+.fake-chrome i { display: block; width: 28px; height: 28px; border-radius: 6px; background: var(--dsw-alias-bg-layer-2); }
 `
   const custom = CUSTOM_BROWSER_PALETTE
   const bars = ['native', 'default', 'cool', 'soft', 'strong', 'custom']
@@ -256,6 +285,8 @@ ${meta('rail tone colors follow the palette')}
   <div class="rail-sample" id="rail-custom-running">${railHtml('custom', 'running', custom)}</div>
   <div class="rail-sample" id="rail-custom-awaiting">${railHtml('custom', 'awaiting', custom)}</div>
 </div>
+${meta('Dock side — right-sidebar top-strip radiogroup')}
+<div class="dock-side-strip" id="dock-side-strip">${dockSideSampleHtml()}</div>
 <script src="./layout-checks.js"></script>
 <script>window.__layoutReport = window.__runLayoutChecks();</script>
 </body>

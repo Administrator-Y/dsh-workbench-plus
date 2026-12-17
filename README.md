@@ -32,19 +32,19 @@ The settings page lives in **Settings → Workbench Plus** and has three tabs: *
 
 ### Bottom docking
 
-- Right sidebar start page → **More tools** → **Dock panel to bottom**.
+- In the expanded right sidebar, use the two-state **Right / Bottom** icons immediately left of **Split** in the top-right corner.
 - The dock occupies only the **conversation column** (the left sidebar keeps its full height); it does not span the whole page.
 - Drag the panel's top edge to resize; double-click to reset. The composer moves above the dock and is never covered.
 - In bottom mode the guide becomes a top-aligned, wrapping list that scrolls vertically, with every card in a row sharing the row's height, so all cards stay reachable in a short dock (right mode keeps DSH's original layout).
 - Also in bottom mode, the sidebar's **expand and collapse** button glyphs are rotated 90° clockwise (DSH's own icon reused: the right-edge divider becomes a bottom line), so the style is identical by construction; docking back to the right, or a narrow window, keeps the stock orientation. Only the graphic is transformed — tooltip, shortcut and click behavior stay untouched.
-- **More tools** → **Dock panel to right** restores the original position; a **Reset bottom panel height** row appears while docked.
+- **Dock side control in the right-sidebar top strip**: an expanded right sidebar gets a two-state **Right / Bottom** icon pair immediately left of **Split**. The current choice uses the theme's business accent; clicking the other switches in place, and hover/focus shows “Dock to the right / Dock to the bottom”. It uses the existing `position`, no longer depends on whether another plugin takes over the start page, and hides with **Enable bottom docking** when that master switch is off. DSH exposes no public strip slot, so the control is pinned beside `[data-dockkit-strip-chrome]` / `[data-dockkit-split-control]`; if those markers are missing the control simply does not appear (no error; docking and the stock UI still work). It is the only position switch: the old **More tools** dock/reset rows have been removed.
 - Position and height live in `localStorage` under `dsh.workbench-plus.v1`.
-- Switch: **Settings → Workbench Plus → Right sidebar → Docking → Enable bottom docking** (on by default). Off immediately restores DSH's original right-sidebar layout; the saved position and height are kept and come back when re-enabled. While off the docking rows disappear from **More tools**. No restart.
+- Switch: **Settings → Workbench Plus → Right sidebar → Docking → Enable bottom docking** (on by default). Off immediately restores DSH's original right-sidebar layout; the saved position and height are kept and come back when re-enabled. While off the top-strip Dock side control hides. No restart.
 - Drag cost: dock variables live on the **frame element** (not `:root`, so a drag frame restyles less of the document); pointer moves only record a coordinate, coalesce in rAF, skip unchanged values and no longer force a layout read on every raw pointer event; the 1s heartbeat and width tracking pause during a drag, and panel/conversation hover hit-testing is suspended. In right mode the plugin no longer publishes a width variable, removing its per-frame contribution to DSH's own width drag (the remaining width cost is first-party conversation/terminal reflow, which this plugin does not replace).
 - Bottom mode is active only at viewport widths ≥ 768px; narrow windows, the drawer sidebar and fullscreen keep DSH's original layout.
 - Collapse/expand, session switches and page reloads keep working.
 
-> By design this plugin does **not** rewrite DSH's built-in “right sidebar” copy; it contributes its own neutral “panel position” rows.
+> By design this plugin does **not** rewrite DSH's built-in “right sidebar” copy; it contributes its own Dock side control with neutral wording.
 
 ### Local link opening
 
@@ -236,6 +236,7 @@ or uninstall the old one first. The sidebar preference key changed from `dsh.sid
 - Source-level compatibility was re-checked against **DSH 0.2.2-rc.1**: all 8 first-party contracts (`terminalController.shells`, `sidebarRightTabs`/`keepMounted`, the guide actions slot, DOM attributes/grid, theme variables, client manifest, locale) still hold, and were re-verified on **0.2.2-rc.3** on 2026-11-18. See [docs/compat-dsh-0.2.2-rc.1.md](docs/compat-dsh-0.2.2-rc.1.md).
 - Primarily validated on Windows. macOS/Linux get Nushell detection; other shells stay with DSH's stock discovery.
 - Bottom docking relies on first-party data attributes: `[data-rightbar-col]`, `[data-sidebar-right-panel]` (`push`/`fullscreen`), `[data-sidebar-right-open]`, `[data-rightbar-collapsed]`, `[data-rightbar-fullscreen]`, `[data-side="rightbar"]` (used only to hide DSH's own rightbar resize handle).
+- The top-strip Dock side control has no public first-party slot. It uses `[data-dockkit-strip-chrome]` (the host's top-right strip chrome) and `[data-dockkit-split-control]` (the split control) as anchors, with its own `[data-wbp-dock-side]` root containing two `role="radio"` buttons (`data-wbp-dock-side-pos` = `right` / `bottom`). The plugin observes only the child list of the `[data-rightbar-col]` subtree; content changes elsewhere in the sidebar do not schedule it. If the top-strip structure changes the control is not shown; docking and the other features keep working (fail-open).
 - The conversation column is found as `[data-rightbar-col]`'s `previousElementSibling` and temporarily marked with the plugin-owned `data-dsh-dock-center-col`; the marker is removed on unload.
 - The bottom-mode horizontal guide layout is scoped by the first-party stable attribute `[data-sidebar-right-guide]` and only overrides the centered layout in that mode; if the attribute disappears the rules do not match and DSH's original layout applies (fail-open).
 - The bottom-mode expand/collapse glyph rotation is **pure CSS**: under `[data-dsh-dock-position="bottom"]`, the `svg` inside `[data-sidebar-right-expand]` / `[data-sidebar-right-toggle]` gets `rotate(90deg) scaleX(-1)`. No DOM nodes are replaced, and tooltip/aria/shortcut/click behavior are untouched; if the attributes or structure change the rule simply does not match (fail-open).
@@ -261,8 +262,8 @@ No build step; `lib/client.js` is a hand-written bundle in DSH's ModuleLoader fo
 ```powershell
 cd <插件目录>
 npm ci              # installs only the local test stub for @deepseek-ai/schemastery
-npm test            # 253 Node unit tests (fake DOM, no browser)
-npm run test:ui     # 121 real-browser layout / palette checks (headless Chrome/Chromium/Edge)
+npm test            # 256 Node unit tests (fake DOM, no browser)
+npm run test:ui     # 128 real-browser layout / palette checks (headless Chrome/Chromium/Edge)
 npm run verify:pack # market screenshot assets + tarball contents + clean-install verification (does not publish)
 npm run verify      # syntax check + all of the above
 ```

@@ -6,6 +6,38 @@
 
 ---
 
+## [0.9.26] — 2026-12-17
+
+### 移除
+
+- **「更多工具」里的停靠 / 重置行**：既然右栏顶栏已有 Dock side 两态图标，位置切换不再保留第二套入口。
+  - 不再注册 `sidebar.right.tab.guide.actions` 插槽（原 `workbench-plus-dock`）；「将面板停靠回右侧 / 下方」和「重置底部面板高度」两行不再出现，也不占其他插件在该插槽的条目。
+  - 删除 `DockMenuItem`、`DockGlyph`、`ResetHeightGlyph` 及 `currentPosition` / `togglePosition` / `resetHeight` 菜单回调；不再加载 `@deepseek-ai/dsh-client-ui-primitives` 的 `MenuItemButton`；zh/en 词典移除对应的 `dockToBottom` / `dockToRight` / `resetHeight` 三条文案。
+  - 位置切换只保留右栏顶栏的 **右侧 / 底部** 控件和现有 `position` 持久化。底部面板仍可拖上边缘调高、双击重置默认高度；设置页仍只保留「启用底部停靠」总开关。
+
+### 测试
+
+- 单测 **256** 条：移除 More-tools 菜单测试，新增 `retired More-tools dock rows` 断言不注入 / 不注册该插槽，打包白名单把已删除符号列为不得出现。
+- 真实浏览器布局回归 **128** 项、`verify:pack` 不变；本地与 CI 验证通过后随 0.9.26 发布到 npm。
+
+---
+
+## [0.9.25] — 2026-12-17
+
+### 新增
+
+- **右栏顶栏 Dock side 控件**：展开的右侧栏在「分栏」左边新增 **右侧 / 底部** 两态图标（`role="radiogroup"` + 两个 `role="radio"`），当前项用主题主色标出；点击另一项即时切换，悬停 / 聚焦显示「停靠于右侧 / 停靠于底部」。
+  - 与「更多工具」菜单里的停靠行共用 `prefs.position` 和持久化；不依赖开始页，因此 Better Sidebar 接管开始页时入口仍然可用。
+  - 关闭「启用底部停靠」总开关时隐藏，重新开启后按保存的 position / height 恢复。
+  - DSH 没有公开的顶栏插槽：控件用 `[data-dockkit-strip-chrome]` / `[data-dockkit-split-control]` 定位贴靠到顶栏；找不到时静默跳过（0.9.26 起不再回退到原「更多工具」菜单）。只监听 `[data-rightbar-col]` 子树的 childList 并过滤无关变更，多个保留 Session 的面板各有一份且状态同步。
+
+### 测试
+
+- 单测 261 条：新增 Dock side 顶栏控件的插入位置、图标、状态同步、点击 / 键盘、开关隐藏与恢复、延迟到达 / pane 移动、多 strip 同步和 fail-open。
+- 真实浏览器布局回归 128 项：新增 Dock side 组尺寸（28px、两枚 24px 按钮）、位置、选中态主色 / 边框 / 底色、16px 图标、tooltip 内容与默认隐藏。
+
+---
+
 ## [0.9.24] — 2026-12-17
 
 ### 新增

@@ -401,6 +401,75 @@
       shows(metrics['rail-tones'].awaiting))
   }
 
+  function checkDockSide() {
+    var strip = document.getElementById('dock-side-strip')
+    var root = document.getElementById('dock-side-sample')
+    var right = document.getElementById('dock-side-right')
+    var bottom = document.getElementById('dock-side-bottom')
+    var rootRect = rect(root)
+    var rightRect = rect(right)
+    var bottomRect = rect(bottom)
+    var rightGlyphRect = rect(right.querySelector('svg'))
+    var bottomGlyphRect = rect(bottom.querySelector('svg'))
+    var rootStyle = window.getComputedStyle(root)
+    var rightStyle = window.getComputedStyle(right)
+    var bottomStyle = window.getComputedStyle(bottom)
+    var after = window.getComputedStyle(bottom, '::after')
+    var activeBackground = rightStyle.backgroundColor
+
+    metrics.dockSide = {
+      root: rootRect,
+      display: rootStyle.display,
+      right: rightRect,
+      bottom: bottomRect,
+      rightGlyph: rightGlyphRect,
+      bottomGlyph: bottomGlyphRect,
+      ink: { active: rightStyle.color, inactive: bottomStyle.color },
+      border: { active: rightStyle.borderTopColor, inactive: bottomStyle.borderTopColor },
+      backgrounds: { active: activeBackground, inactive: bottomStyle.backgroundColor },
+      tooltip: { content: after.content, visibility: after.visibility, opacity: after.opacity },
+    }
+
+    check('dock side: the two-state group is a 28px flex control with two 24px radio buttons',
+      rootRect.height === 28 && Math.abs(rootRect.width - 53) <= 1
+        // The strip is a flex container, so a flex item's inline-flex computes to flex.
+        && rootStyle.display === 'flex'
+        && rightRect.width === 24 && rightRect.height === 24
+        && bottomRect.width === 24 && bottomRect.height === 24
+        && Math.abs(rightRect.top - bottomRect.top) <= 0.5,
+      shows(metrics.dockSide))
+    check('dock side: the group sits in the top strip row before split and chrome',
+      Math.abs(rightRect.top - rootRect.top - 2) <= 1
+        && rootRect.bottom <= rect(strip).bottom + 0.5
+        && rightRect.left < bottomRect.left
+        && bottomRect.right <= rect(document.getElementById('dock-side-strip').lastElementChild).left + 0.5,
+      shows({ root: rootRect, strip: rect(strip) }))
+    check('dock side: the selected option takes the business accent for ink and border',
+      rightStyle.color === 'rgb(37, 99, 235)'
+        && rightStyle.borderTopColor === 'rgb(37, 99, 235)'
+        && rightStyle.borderTopStyle === 'solid'
+        && rightStyle.borderTopWidth === '1px'
+        && rightStyle.borderRadius === '5px',
+      shows({ color: rightStyle.color, border: rightStyle.borderTopColor, borderRadius: rightStyle.borderRadius }))
+    check('dock side: the selected option has a tinted fill distinct from the pane ground',
+      activeBackground !== 'rgba(0, 0, 0, 0)' && activeBackground !== 'rgb(255, 255, 255)'
+        && bottomStyle.backgroundColor === 'rgba(0, 0, 0, 0)',
+      shows({ active: activeBackground, inactive: bottomStyle.backgroundColor }))
+    check('dock side: the unselected option keeps secondary ink and a transparent border',
+      bottomStyle.color === 'rgb(92, 99, 112)'
+        && bottomStyle.borderTopColor === 'rgba(0, 0, 0, 0)',
+      shows({ color: bottomStyle.color, border: bottomStyle.borderTopColor }))
+    check('dock side: both 16px glyphs sit inside their buttons without escaping',
+      rightGlyphRect.width === 16 && rightGlyphRect.height === 16
+        && bottomGlyphRect.width === 16 && bottomGlyphRect.height === 16
+        && within(rightGlyphRect, rightRect, 1) && within(bottomGlyphRect, bottomRect, 1),
+      shows({ rightGlyph: rightGlyphRect, bottomGlyph: bottomGlyphRect }))
+    check('dock side: the tooltip is fed by the button label and stays hidden at rest',
+      typeof after.content === 'string' && after.content.indexOf('停靠于底部') !== -1
+        && after.visibility === 'hidden' && after.opacity === '0',
+      shows(metrics.dockSide.tooltip))
+  }
+
   window.__runLayoutChecks = function () {
     checkWideFooter('footer-no-cost', { glyph: false })
     checkWideFooter('footer-cost-meter', { glyph: false, costMeter: true })
@@ -410,6 +479,7 @@
     checkCustomPalette()
     checkGlyphPopover()
     checkRailTones()
+    checkDockSide()
     return { checks: results, metrics: metrics }
   }
 })()
