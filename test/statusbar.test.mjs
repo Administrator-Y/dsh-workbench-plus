@@ -41,6 +41,18 @@ const client = definition.factory((name) => {
 })
 const internals = client.__internals
 
+/** Flatten the fake React element tree into a list of element nodes. */
+function collectNodes(node, out = []) {
+  if (Array.isArray(node)) {
+    for (const child of node) collectNodes(child, out)
+    return out
+  }
+  if (node === null || node === undefined || typeof node !== 'object') return out
+  out.push(node)
+  if (node.children !== undefined) collectNodes(node.children, out)
+  return out
+}
+
 /**
  * Build a session summary row.
  * @param {string} id - session id.
@@ -88,6 +100,7 @@ const DEFAULTS = {
   pulse: true,
   style: 'filled',
   palette: 'native',
+  custom: { awaiting: '#f59e0b', unread: '#7c3aed', running: '#4176e6', today: '#61666b' },
   radius: 'pill',
   solid: true,
 }
@@ -929,17 +942,19 @@ describe('appearance settings', () => {
     assert.equal(back.solid, false)
   })
 
-  it('offers three colour keys for every palette swatch', () => {
+  it('offers three colour keys for presets and four for the custom palette swatch', () => {
     for (const palette of internals.BAR_PALETTES) {
       const swatch = internals.PALETTE_SWATCHES[palette]
       assert.ok(Array.isArray(swatch), `${palette} swatch missing`)
-      assert.equal(swatch.length, 3, `${palette} must show three colours`)
+      assert.equal(swatch.length, palette === 'custom' ? 4 : 3, `${palette} must show its own colour count`)
       for (const colour of swatch) {
         // The native palette follows the theme, so its swatch names design
         // tokens; the other presets freeze one theme's hex values.
         assert.match(colour, /^(#[0-9a-f]{6}|var\(--dsw-alias-[a-z0-9-]+\))$/iu)
       }
     }
+    // "today" only joins the colour set in custom mode; the presets stay at 3.
+    assert.deepEqual(internals.CUSTOM_PALETTE_KEYS, ['awaiting', 'unread', 'running', 'today'])
   })
 
   it('keeps the existing palettes intact and only adds native as the new default', () => {
@@ -991,6 +1006,173 @@ describe('appearance settings', () => {
     assert.equal(internals.zh['palette.native'], 'DSH 原生')
     assert.equal(internals.en['palette.native'], 'DSH native')
     assert.equal(internals.normalizeStatusBar({ palette: 'default' }).palette, 'default', 'stored value stays default')
+  })
+})
+
+describe('custom palette', () => {
+  const CUSTOM = { awaiting: '#112233', unread: '#445566', running: '#778899', today: '#aabbcc' }
+
+  it('seeds the custom palette from classic colours plus a neutral today', () => {
+    assert.ok(internals.BAR_PALETTES.includes('custom'), 'custom is a real palette value')
+    assert.deepEqual(internals.defaultStatusBar().custom, {
+      awaiting: '#f59e0b', unread: '#7c3aed', running: '#4176e6', today: '#61666b',
+    })
+    assert.deepEqual(internals.defaultCustomPalette(), internals.defaultStatusBar().custom)
+    assert.deepEqual(internals.CUSTOM_PALETTE_KEYS, ['awaiting', 'unread', 'running', 'today'])
+  })
+
+  it('validates hex values one key at a time and keeps the rest on bad input', () => {
+    assert.equal(internals.normalizePaletteColor('#ABCdef', null), '#abcdef')
+    assert.equal(internals.normalizePaletteColor('aabbcc', null), '#aabbcc')
+    assert.equal(internals.normalizePaletteColor(' #123456 ', '#000000'), '#123456')
+    assert.equal(internals.normalizePaletteColor('#12345', '#000000'), '#000000')
+    assert.equal(internals.normalizePaletteColor('red', null), null)
+    assert.equal(internals.normalizePaletteColor(null, '#abcdef'), '#abcdef')
+
+    const cleaned = internals.normalizeCustomPalette({
+      awaiting: '#10B981', unread: 'not-a-colour', running: 42, today: '#A855F7', extra: '#000000',
+    })
+    assert.deepEqual(cleaned, { awaiting: '#10b981', unread: '#7c3aed', running: '#4176e6', today: '#a855f7' })
+    assert.equal(Object.prototype.hasOwnProperty.call(cleaned, 'extra'), false)
+
+    const bar = internals.normalizeStatusBar({ palette: 'custom', custom: { awaiting: '#10B981' } })
+    assert.equal(bar.palette, 'custom', 'custom is accepted')
+    assert.deepEqual(bar.custom, { awaiting: '#10b981', unread: '#7c3aed', running: '#4176e6', today: '#61666b' }, 'missing keys keep defaults')
+    assert.equal(internals.normalizeStatusBar({ palette: 'custom', custom: 'nonsense' }).custom.awaiting, '#f59e0b')
+    assert.equal(internals.normalizeStatusBar({ palette: 'custom', custom: null }).custom.today, '#61666b')
+  })
+
+  it('round-trips the custom palette through storage', () => {
+    const map = new Map()
+    const storage = {
+      getItem: (key) => (map.has(key) ? map.get(key) : null),
+      setItem: (key, value) => map.set(key, value),
+    }
+    internals.writePrefs(storage, {
+      position: 'right', height: null,
+      statusBar: { ...internals.defaultStatusBar(), palette: 'custom', custom: CUSTOM },
+    })
+    const back = internals.readPrefs(storage).statusBar
+    assert.equal(back.palette, 'custom')
+    assert.deepEqual(back.custom, CUSTOM)
+    const stored = JSON.parse(map.get(internals.STORAGE_KEY))
+    assert.equal(stored.statusBar.custom.today, '#aabbcc', 'writePrefs must persist all four custom colours')
+  })
+
+  it('turns the custom colours into CSS custom properties, including today', () => {
+    const vars = internals.customPaletteVars({
+      awaiting: '#0EA5E9', unread: '#16A34A', running: '#F97316', today: '#A855F7',
+    })
+    assert.equal(vars['--wbp-a'], '#0ea5e9')
+    assert.equal(vars['--wbp-u'], '#16a34a')
+    assert.equal(vars['--wbp-r'], '#f97316')
+    assert.equal(vars['--wbp-t'], '#a855f7')
+    assert.equal(vars['--wbp-a-soft'], 'color-mix(in srgb, #0ea5e9 12%, transparent)')
+    assert.equal(vars['--wbp-t-soft'], 'color-mix(in srgb, #a855f7 12%, transparent)')
+    // A bad colour never reaches CSS.
+    const safe = internals.customPaletteVars({ today: 'javascript:' })
+    assert.equal(safe['--wbp-t'], '#61666b')
+  })
+
+  it('only lets custom mode recolour today', () => {
+    // The base rule keeps today neutral for every preset; only the custom
+    // selector swaps today to --wbp-t / --wbp-t-soft.
+    assert.match(internals.BAR_CSS, /\.wbp-chip\[data-chip="today"\] \{ --wbp-c: var\(--dsw-alias-label-secondary\); --wbp-soft: var\(--dsw-alias-interactive-bg-hover\); \}/u)
+    assert.match(internals.BAR_CSS, /\.wbp-bar\[data-palette="custom"\] \.wbp-chip\[data-chip="today"\] \{ --wbp-c: var\(--wbp-t\); --wbp-soft: var\(--wbp-t-soft\); \}/u)
+    const base = [...internals.BAR_CSS.matchAll(/\.wbp-bar(?:, \.wbp-rail, \.wbp-pop)? \{([\s\S]*?)\}/gu)].map((m) => m[1]).find((body) => body.includes('--wbp-a:'))
+    assert.match(base, /--wbp-t:\s*var\(--dsw-alias-label-secondary\)/u)
+    assert.match(base, /--wbp-t-soft:\s*var\(--dsw-alias-interactive-bg-hover\)/u)
+    // None of the five preset blocks may override --wbp-t.
+    for (const preset of ['native', 'cool', 'soft', 'strong']) {
+      const block = internals.BAR_CSS.match(new RegExp(`\\.wbp-bar\\[data-palette="${preset}"\\][^{]*\\{([\\s\\S]*?)\\}`, 'u'))
+      assert.notEqual(block, null, `${preset} block exists`)
+      assert.doesNotMatch(block[1], /--wbp-t:/u, `${preset} keeps today neutral`)
+    }
+  })
+
+  it('renders the custom swatch and four-row editor only when custom is selected', () => {
+    const nodesFor = (palette, custom) => {
+      const settings = { ...internals.defaultStatusBar(), palette, custom }
+      const tree = internals.StatusBarSettings({
+        t: (key) => `T:${key}`,
+        getSettings: () => settings,
+        getPreview: () => false,
+        onToggle: () => {},
+      })
+      return collectNodes(tree)
+    }
+    const on = nodesFor('custom', CUSTOM)
+    const customSwatch = on.find((node) => node.props && node.props.className === 'wbp-swatch' && node.props['data-palette'] === 'custom')
+    assert.ok(customSwatch, 'custom swatch is rendered')
+    const swatchBody = collectNodes(customSwatch).find((node) => node.props && node.props.className === 'wbp-swatchBody')
+    assert.equal(collectNodes(swatchBody).filter((node) => node.type === 'i').length, 4, 'custom swatch shows all four colours')
+
+    const rows = on.filter((node) => node.props && node.props.className === 'wbp-customColorRow')
+    assert.equal(rows.length, 4, 'editor has one row per colour')
+    const colourInputs = on.filter((node) => node.props && node.props.className === 'wbp-customColor')
+    assert.equal(colourInputs.length, 4)
+    assert.deepEqual(colourInputs.map((node) => node.props.value), [CUSTOM.awaiting, CUSTOM.unread, CUSTOM.running, CUSTOM.today])
+    assert.ok(colourInputs.every((node) => node.props.type === 'color'))
+    const hexInputs = on.filter((node) => node.props && node.props.className === 'wbp-customHex')
+    assert.equal(hexInputs.length, 4)
+    assert.deepEqual(hexInputs.map((node) => node.props.defaultValue), ['#112233', '#445566', '#778899', '#AABBCC'])
+    assert.ok(on.some((node) => node.props && node.props.className === 'wbp-customPaletteReset'), 'reset button exists')
+
+    // Switching to a preset hides the editor but keeps the custom editor row
+    // count for when custom is selected again (the saved colours live in settings).
+    const off = nodesFor('cool', CUSTOM)
+    assert.equal(off.filter((node) => node.props && node.props.className === 'wbp-customPalette').length, 0, 'editor hidden on presets')
+    assert.equal(off.filter((node) => node.props && node.props.className === 'wbp-customColorRow').length, 0)
+  })
+
+  it('writes each colour through onToggle and resets to the starting colours', () => {
+    const calls = []
+    const settings = { ...internals.defaultStatusBar(), palette: 'custom', custom: CUSTOM }
+    const tree = internals.StatusBarSettings({
+      t: (key) => `T:${key}`,
+      getSettings: () => settings,
+      getPreview: () => false,
+      onToggle: (key, value) => calls.push([key, value]),
+    })
+    const nodes = collectNodes(tree)
+    const colourInputs = nodes.filter((node) => node.props && node.props.className === 'wbp-customColor')
+    colourInputs[0].props.onChange({ target: { value: '#ABCDEF' } })
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0][0], 'custom', 'written as one custom palette object')
+    assert.deepEqual(calls[0][1], { ...CUSTOM, awaiting: '#abcdef', unread: '#445566', running: '#778899', today: '#aabbcc' })
+
+    // Valid hex commits on blur through the same path.
+    const hexInputs = nodes.filter((node) => node.props && node.props.className === 'wbp-customHex')
+    const validTarget = { value: '#00AA11', attrs: {}, setAttribute(name, value) { this.attrs[name] = value }, blur() {} }
+    hexInputs[1].props.onBlur({ target: validTarget })
+    assert.equal(calls.length, 2)
+    assert.equal(calls[1][0], 'custom')
+    assert.equal(calls[1][1].unread, '#00aa11')
+    assert.equal(calls[1][1].awaiting, '#112233', 'other keys stay')
+
+    // Invalid hex is flagged and restored to the last committed value, no write.
+    const badTarget = { value: 'not-hex', attrs: {}, setAttribute(name, value) { this.attrs[name] = value }, blur() {} }
+    hexInputs[0].props.onBlur({ target: badTarget })
+    assert.equal(calls.length, 2, 'invalid text never reaches storage')
+    assert.equal(badTarget.value, '#112233')
+    assert.equal(badTarget.attrs['data-invalid'], 'false')
+
+    // Reset restores the four starting colours.
+    const reset = nodes.find((node) => node.props && node.props.className === 'wbp-customPaletteReset')
+    reset.props.onClick()
+    assert.equal(calls.length, 3)
+    assert.equal(calls[2][0], 'custom')
+    assert.deepEqual(calls[2][1], internals.defaultCustomPalette())
+  })
+
+  it('wires custom colours into the bar, rail and popover styles', () => {
+    const source = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
+    assert.match(source, /var customVars = settings\.palette === "custom" \? customPaletteVars\(settings\.custom\) : null;/u)
+    assert.match(source, /style: Object\.assign\(\{ left: placement\.left \+ "px", bottom: placement\.bottom \+ "px", width: placement\.width \+ "px" \}, customVars \|\| \{\}\)/, 'popover carries the custom variables')
+    assert.ok((source.match(/style: customVars \|\| undefined,/gu) || []).length >= 2, 'rail and wide bar carry the custom variables')
+    assert.match(source, /paletteGroup\(settings\.palette, settings\.custom\)/u)
+    assert.match(source, /settings\.palette === "custom" \? customPaletteEditor\(settings\.custom\) : null/u)
+    assert.ok(internals.zh['palette.custom'] && internals.en['palette.custom'], 'custom palette label exists in both locales')
   })
 })
 

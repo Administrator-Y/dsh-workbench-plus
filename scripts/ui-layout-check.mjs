@@ -85,14 +85,34 @@ function chipHtml(key, style) {
     + '</button>'
 }
 
-function barHtml(style, palette = 'native') {
+const CUSTOM_BROWSER_PALETTE = { awaiting: '#0ea5e9', unread: '#16a34a', running: '#f97316', today: '#a855f7' }
+
+/** Inline custom properties equivalent to what `customPaletteVars()` puts on the real bar. */
+function customStyleAttr(custom) {
+  if (!custom) return ''
+  const vars = {
+    '--wbp-a': custom.awaiting,
+    '--wbp-a-soft': `color-mix(in srgb, ${custom.awaiting} 12%, transparent)`,
+    '--wbp-u': custom.unread,
+    '--wbp-u-soft': `color-mix(in srgb, ${custom.unread} 12%, transparent)`,
+    '--wbp-r': custom.running,
+    '--wbp-r-soft': `color-mix(in srgb, ${custom.running} 12%, transparent)`,
+    '--wbp-t': custom.today,
+    '--wbp-t-soft': `color-mix(in srgb, ${custom.today} 12%, transparent)`,
+  }
+  return ` style="${Object.entries(vars).map(([key, value]) => `${key}: ${value}`).join('; ')}"`
+}
+
+function barHtml(style, palette = 'native', custom = null) {
   const chips = ['awaiting', 'unread', 'running', 'today'].map((key) => chipHtml(key, style)).join('')
-  return `<div class="wbp-bar" data-tone="awaiting" data-pulse="false" data-preview="false" data-style="${style}" data-palette="${palette}" data-radius="pill" data-solid="true">`
+  const customAttr = palette === 'custom' ? customStyleAttr(custom) : ''
+  return `<div class="wbp-bar" data-tone="awaiting" data-pulse="false" data-preview="false" data-style="${style}" data-palette="${palette}" data-radius="pill" data-solid="true"${customAttr}>`
     + `<div class="wbp-chips" role="group" aria-label="会话状态条">${chips}</div></div>`
 }
 
-function railHtml(palette = 'native', tone = 'awaiting') {
-  return `<div class="wbp-rail" data-tone="${tone}" data-pulse="false" data-style="filled" data-palette="${palette}" data-solid="true">`
+function railHtml(palette = 'native', tone = 'awaiting', custom = null) {
+  const customAttr = palette === 'custom' ? customStyleAttr(custom) : ''
+  return `<div class="wbp-rail" data-tone="${tone}" data-pulse="false" data-style="filled" data-palette="${palette}" data-solid="true"${customAttr}>`
     + '<button type="button" class="wbp-railButton" aria-label="会话状态条" aria-expanded="false"><span class="wbp-railBadge">4</span></button></div>'
 }
 
@@ -136,7 +156,7 @@ function footerCaseHtml({ id, collapsed = false, bar = '', costMeter = false }) 
 </div>`
 }
 
-function popoverHtml(palette, style = 'filled') {
+function popoverHtml(palette, style = 'filled', custom = null) {
   const rows = [
     { dot: 'warning', title: '示例：等你确认这一个', group: 'TEST', time: '2 分钟' },
     { dot: 'ongoing', title: '示例：正在执行', group: 'TEST', time: '1 分钟' },
@@ -150,8 +170,9 @@ function popoverHtml(palette, style = 'filled') {
       + `<span class="wbp-popRowBody"><span class="wbp-popRowTitle">${row.title}</span><span class="wbp-popRowGroup">${row.group}</span></span>`
       + `<span class="wbp-popRowTime">${row.time}</span></button>`
   }).join('')
+  const customAttr = palette === 'custom' ? customStyleAttr(custom) : ''
   return `<div class="pop-case" id="pop-${palette}-${style}">`
-    + `<div class="wbp-pop" data-style="${style}" data-palette="${palette}" role="dialog" aria-label="会话状态条">`
+    + `<div class="wbp-pop" data-style="${style}" data-palette="${palette}" role="dialog" aria-label="会话状态条"${customAttr}>`
     + '<div class="wbp-popHead"><span class="wbp-popTitle">待确认</span><span class="wbp-popCount">4</span></div>'
     + `<div class="wbp-popBody">${body}</div></div></div>`
 }
@@ -194,10 +215,11 @@ h2 { font: 600 12px/1.4 Consolas, ui-monospace, monospace; color: #444; margin: 
 .pop-case { width: 372px; }
 .pop-grid .wbp-pop { position: relative !important; left: auto !important; bottom: auto !important; max-height: none; width: 360px !important; }
 `
-  const bars = ['native', 'default', 'cool', 'soft', 'strong']
-    .map((palette) => `<div class="bar-sample" id="palette-bar-${palette}">${barHtml('filled', palette)}</div>`).join('\n')
-  const pops = ['native', 'default', 'cool', 'soft', 'strong']
-    .map((palette) => popoverHtml(palette, 'filled')).join('\n')
+  const custom = CUSTOM_BROWSER_PALETTE
+  const bars = ['native', 'default', 'cool', 'soft', 'strong', 'custom']
+    .map((palette) => `<div class="bar-sample" id="palette-bar-${palette}">${barHtml('filled', palette, palette === 'custom' ? custom : null)}</div>`).join('\n')
+  const pops = ['native', 'default', 'cool', 'soft', 'strong', 'custom']
+    .map((palette) => popoverHtml(palette, 'filled', palette === 'custom' ? custom : null)).join('\n')
   const meta = (title) => `<h2>${title}</h2>`
 
   return `<!doctype html>
@@ -231,6 +253,8 @@ ${meta('rail tone colors follow the palette')}
 <div class="palette-grid">
   <div class="rail-sample" id="rail-cool-running">${railHtml('cool', 'running')}</div>
   <div class="rail-sample" id="rail-cool-awaiting">${railHtml('cool', 'awaiting')}</div>
+  <div class="rail-sample" id="rail-custom-running">${railHtml('custom', 'running', custom)}</div>
+  <div class="rail-sample" id="rail-custom-awaiting">${railHtml('custom', 'awaiting', custom)}</div>
 </div>
 <script src="./layout-checks.js"></script>
 <script>window.__layoutReport = window.__runLayoutChecks();</script>

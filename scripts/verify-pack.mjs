@@ -92,7 +92,7 @@ function main() {
     const client = fs.readFileSync(path.join(installedDir, 'lib', 'client.js'), 'utf8')
     // Strings as they appear in the shipped source (CSS quotes are escaped in
     // the javascript string literal).
-    const markers = ['installPopoverPlacementFollower', 'popoverShouldShow', ':has(> [data-slot-item] > .wbp-bar)', 'barPopoverPlacement(', 'ResetHeightGlyph', 'SidebarSettings', 'syncShellEnabled']
+    const markers = ['installPopoverPlacementFollower', 'popoverShouldShow', ':has(> [data-slot-item] > .wbp-bar)', 'barPopoverPlacement(', 'ResetHeightGlyph', 'SidebarSettings', 'syncShellEnabled', 'wbp-customPalette', 'customPaletteVars']
     const absent = markers.filter((marker) => !client.includes(marker))
     if (absent.length > 0) { fail(`installed client.js is missing expected current code: ${absent.join(', ')}`); return }
     console.log(`clean install: ${installedPkg.name}@${installedPkg.version} from ${entry.filename} (${entry.files.length} files, ${entry.size} bytes)`)

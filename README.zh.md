@@ -130,7 +130,7 @@ DSH 工作台增强插件，提供四项互相独立、但都复用原有界面�
 **设置页**位于「设置 → 工作台增强」，可分别开关上面四项、总开关、呼吸动画，并调整**外观**：
 
 - **样式**：白底细边 / 实心强调 / 极简圆点 / 渐变柔光 / 仅图标和数字（只显示 DSH 原生小点或转圈 + 数字，不画胶囊）
-- **配色**：DSH 原生（默认）/ 经典 / 冷色系 / 低饱和 / 高对比
+- **配色**：DSH 原生（默认）/ 经典 / 冷色系 / 低饱和 / 高对比 / 自定义。自定义可分别设置待确认 / 未读 / 运行中 / 今日四个颜色：「今日」只在自定义模式参与取色，其余预设保持中性色；初始从经典三色 + 中性灰起手，可随时恢复。
 - **圆角**：胶囊 / 小圆角 / 方形
 - **待确认用实心强调**：只在「实心强调」和「渐变柔光」下有效
 
@@ -261,8 +261,8 @@ dsh plugin --profile desktop add github:Administrator-Y/dsh-workbench-plus
 ```powershell
 cd <插件目录>
 npm ci              # 仅安装本地测试依赖（@deepseek-ai/schemastery 的 test/stubs 替身）
-npm test            # 244 条 Node 单测（假 DOM，不启动浏览器）
-npm run test:ui     # 110 项真实浏览器布局/配色回归（headless Chrome/Chromium/Edge）
+npm test            # 253 条 Node 单测（假 DOM，不启动浏览器）
+npm run test:ui     # 121 项真实浏览器布局/配色回归（headless Chrome/Chromium/Edge）
 npm run verify:pack # 打包内容 + tgz 干净安装校验（不发布）
 npm run verify      # 语法检查 + 以上全部
 ```
@@ -282,7 +282,7 @@ lib/index.js          # host：terminalController.shells 集成与缓存
 lib/shells.js         # 纯探测/合并逻辑
 lib/client.js         # 浏览器：底部停靠、菜单、拖拽手柄、持久化
 locale/*.json         # 插件页元信息
-test/*.test.mjs       # Node 内置 test runner（当前 244 条）
+test/*.test.mjs       # Node 内置 test runner（当前 253 条）
 scripts/              # 真实浏览器布局回归、打包校验
 test/fixtures/ui/     # 第一方/同行插件 footer CSS 夹具与浏览器断言
 .github/workflows/ci.yml # CI：单测 + 真实浏览器回归 + 打包校验

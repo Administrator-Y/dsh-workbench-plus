@@ -234,6 +234,13 @@
     soft: { warning: 'rgb(180, 130, 60)', ongoing: 'rgb(90, 120, 170)', done: 'rgb(120, 100, 180)', idle: COLORS.idle },
     strong: { warning: 'rgb(217, 119, 6)', ongoing: 'rgb(37, 99, 235)', done: 'rgb(109, 40, 217)', idle: COLORS.idle },
   }
+  var CUSTOM = {
+    warning: 'rgb(14, 165, 233)',
+    ongoing: 'rgb(249, 115, 22)',
+    done: 'rgb(22, 163, 74)',
+    today: 'rgb(168, 85, 247)',
+    idle: COLORS.idle,
+  }
 
   function checkPalettes() {
     var paletteMetrics = {}
@@ -267,6 +274,54 @@
       paletteMetrics[palette] = measured
     })
     metrics.palettes = paletteMetrics
+  }
+
+  function checkCustomPalette() {
+    var pop = document.getElementById('pop-custom-filled')
+    ;['warning', 'ongoing', 'done', 'idle'].forEach(function (dot) {
+      var el = pop.querySelector('.wbp-dot[data-dot="' + dot + '"]')
+      var got = window.getComputedStyle(el).backgroundColor
+      check('palette custom: popover ' + dot + ' row marker takes the custom colour',
+        got === CUSTOM[dot], shows({ got: got, expected: CUSTOM[dot] }))
+    })
+
+    var bar = document.querySelector('#palette-bar-custom .wbp-bar')
+    var chipMetrics = {
+      awaitingCount: window.getComputedStyle(bar.querySelector('.wbp-chip[data-chip="awaiting"] .wbp-chipCount')).color,
+      unread: window.getComputedStyle(bar.querySelector('.wbp-chip[data-chip="unread"]')).color,
+      running: window.getComputedStyle(bar.querySelector('.wbp-chip[data-chip="running"]')).color,
+      today: window.getComputedStyle(bar.querySelector('.wbp-chip[data-chip="today"]')).color,
+    }
+    check('palette custom: awaiting chip count takes the custom warn colour',
+      chipMetrics.awaitingCount === CUSTOM.warning, shows({ got: chipMetrics.awaitingCount, expected: CUSTOM.warning }))
+    check('palette custom: unread chip takes the custom unread colour',
+      chipMetrics.unread === CUSTOM.done, shows({ got: chipMetrics.unread, expected: CUSTOM.done }))
+    check('palette custom: running chip takes the custom running colour',
+      chipMetrics.running === CUSTOM.ongoing, shows({ got: chipMetrics.running, expected: CUSTOM.ongoing }))
+    check('palette custom: today chip takes the custom today colour',
+      chipMetrics.today === CUSTOM.today, shows({ got: chipMetrics.today, expected: CUSTOM.today }))
+
+    // Today only joins the palette under data-palette="custom"; presets keep
+    // the neutral secondary colour (checked in checkPalettes above).
+    var nativeBar = document.querySelector('#palette-bar-native .wbp-bar')
+    check('palette native: today stays neutral and is not recoloured by a custom palette',
+      window.getComputedStyle(nativeBar.querySelector('.wbp-chip[data-chip="today"]')).color === COLORS.secondary,
+      shows({ got: window.getComputedStyle(nativeBar.querySelector('.wbp-chip[data-chip="today"]')).color }))
+
+    var running = document.getElementById('rail-custom-running')
+    var awaiting = document.getElementById('rail-custom-awaiting')
+    var runningButton = running.querySelector('.wbp-railButton')
+    var awaitingButton = awaiting.querySelector('.wbp-railButton')
+    check('palette custom: rail running tone follows the custom running colour',
+      window.getComputedStyle(runningButton).color === CUSTOM.ongoing,
+      shows({ got: window.getComputedStyle(runningButton).color, expected: CUSTOM.ongoing }))
+    check('palette custom: rail awaiting tone uses the custom warn colour for its solid button and badge',
+      window.getComputedStyle(awaitingButton).backgroundColor === CUSTOM.warning
+        && window.getComputedStyle(awaitingButton).color === 'rgb(255, 255, 255)'
+        && window.getComputedStyle(awaiting.querySelector('.wbp-railBadge')).color === CUSTOM.warning,
+      shows({ background: window.getComputedStyle(awaitingButton).backgroundColor }))
+
+    metrics.customPalette = { popover: CUSTOM, chips: chipMetrics }
   }
 
   function checkGlyphPopover() {
@@ -352,6 +407,7 @@
     checkWideFooter('footer-no-cost-glyph', { glyph: true })
     checkCollapsedRail()
     checkPalettes()
+    checkCustomPalette()
     checkGlyphPopover()
     checkRailTones()
     return { checks: results, metrics: metrics }

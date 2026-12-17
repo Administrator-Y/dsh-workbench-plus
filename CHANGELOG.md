@@ -6,6 +6,24 @@
 
 ---
 
+## [0.9.24] — 2026-12-17
+
+### 新增
+
+- **会话状态条配色新增「自定义」**：在原有五套预设之后多一个自定义色卡，可分别调整 **待确认 / 未读 / 运行中 / 今日** 四个颜色（取色器或直接输入 `#RRGGBB` 十六进制）。
+  - 「今日」只在自定义模式下参与取色；五套预设保持原来的中性色。
+  - 初始颜色取自经典配色三色 + 中性灰 `#61666b`，可随时「恢复默认」。
+  - 自定义色同时作用于展开宽状态条、折叠窄条、会话弹层行点及五种样式（含图标 + 数字）；软底（12% 混色）自动生成，无需另选。
+  - 非法十六进制输入会标红、失焦还原，不写入存储；取色与预设切换即时生效并持久化到 localStorage。
+
+### 实现
+
+- 新增 `statusBar.custom = { awaiting, unread, running, today }`（小写 `#rrggbb`），`normalizePaletteColor` / `normalizeCustomPalette` 逐键校验回退，旧存档缺字段自动补默认。
+- `customPaletteVars()` 输出 `--wbp-a/u/r/t` 及 soft 变量，以内联 `style` 同时挂到 `.wbp-bar`、`.wbp-rail`、`.wbp-pop`；CSS 新增 `--wbp-t/--wbp-t-soft` 与 `.wbp-bar[data-palette="custom"] .wbp-chip[data-chip="today"]` 规则，预设的 today 规则不变。
+- 设置页在自定义色卡下展开编辑器（四行：色块 + 十六进制输入 + 恢复默认）；单测 253 条、真实浏览器布局断言 121 项覆盖 custom 的 chips / 弹层行点 / 折叠 rail 与 today 仅 custom 生效。
+
+---
+
 ## [0.9.23] — 2026-12-16
 
 ### 新增

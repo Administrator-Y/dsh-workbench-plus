@@ -72,7 +72,7 @@ describe('pure layout helpers', () => {
   })
 
   it('normalizes stored preferences and tolerates bad values', () => {
-    const bar = { enabled: true, awaiting: true, unread: true, running: true, today: false, pulse: true, style: 'filled', palette: 'native', radius: 'pill', solid: true }
+    const bar = { enabled: true, awaiting: true, unread: true, running: true, today: false, pulse: true, style: 'filled', palette: 'native', custom: { awaiting: '#f59e0b', unread: '#7c3aed', running: '#4176e6', today: '#61666b' }, radius: 'pill', solid: true }
     const om = internals.defaultOpenMode()
     assert.deepEqual(internals.normalizePrefs({ position: 'bottom', height: '420' }), {
       position: 'bottom',
@@ -174,7 +174,7 @@ describe('pure layout helpers', () => {
   })
 
   it('reads and writes preferences without throwing on storage failure', () => {
-    const bar = { enabled: true, awaiting: true, unread: true, running: true, today: false, pulse: true, style: 'filled', palette: 'native', radius: 'pill', solid: true }
+    const bar = { enabled: true, awaiting: true, unread: true, running: true, today: false, pulse: true, style: 'filled', palette: 'native', custom: { awaiting: '#f59e0b', unread: '#7c3aed', running: '#4176e6', today: '#61666b' }, radius: 'pill', solid: true }
     const om = internals.defaultOpenMode()
     const map = new Map()
     const storage = {
@@ -200,6 +200,27 @@ describe('pure layout helpers', () => {
     assert.deepEqual(internals.readPrefs(throwing), { position: 'right', height: null, statusBar: bar, openMode: om, dockEnabled: true, shellEnabled: true })
     assert.doesNotThrow(() => internals.writePrefs(throwing, { position: 'bottom', height: 400 }))
     assert.deepEqual(internals.readPrefs(null), { position: 'right', height: null, statusBar: bar, openMode: om, dockEnabled: true, shellEnabled: true })
+  })
+
+  it('persists the custom palette and its four colours through the settings handler', () => {
+    const env = createDockEnvironment({ prefs: { position: 'right', height: null } })
+    withFakeGlobals(env.globals, () => {
+      const ctx = createClientCtx()
+      client.apply(ctx)
+      const registration = ctx.slots.state.registrations.find((entry) => entry.definition.name === 'settings.section')
+      const settings = registration.definition.inject()
+      const custom = { awaiting: '#0ea5e9', unread: '#16a34a', running: '#f97316', today: '#a855f7' }
+
+      settings.onToggle('palette', 'custom')
+      settings.onToggle('custom', custom)
+
+      assert.equal(settings.getSettings().palette, 'custom')
+      assert.deepEqual(settings.getSettings().custom, custom)
+      const stored = JSON.parse(env.storage.getItem('dsh.workbench-plus.v1')).statusBar
+      assert.equal(stored.palette, 'custom')
+      assert.deepEqual(stored.custom, custom)
+      runCleanups(ctx.effects)
+    })
   })
 })
 

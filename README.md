@@ -135,7 +135,7 @@ when the link can be tied to a Session; otherwise the opener's own verdict stand
 Switches live in **Settings → Workbench Plus**: the four dimensions, a master switch, the pulse animation, and the **appearance**:
 
 - **Style**: outlined / solid lead / minimal dots / gradient glow / icon + number (the stock dot and spinner with a count, no chip)
-- **Colours**: DSH native (default) / classic / cool / muted / high contrast
+- **Colours**: DSH native (default) / classic / cool / muted / high contrast / custom. Custom lets you set Waiting / Unread / Running / Today separately: Today is colour-pickable only in custom mode, while the presets keep it neutral. It starts from the classic three plus neutral grey and can be reset.
 - **Corners**: pill / soft / square
 - **Solid emphasis**: applies to the solid lead and gradient styles
 
@@ -261,8 +261,8 @@ No build step; `lib/client.js` is a hand-written bundle in DSH's ModuleLoader fo
 ```powershell
 cd <插件目录>
 npm ci              # installs only the local test stub for @deepseek-ai/schemastery
-npm test            # 244 Node unit tests (fake DOM, no browser)
-npm run test:ui     # 110 real-browser layout / palette checks (headless Chrome/Chromium/Edge)
+npm test            # 253 Node unit tests (fake DOM, no browser)
+npm run test:ui     # 121 real-browser layout / palette checks (headless Chrome/Chromium/Edge)
 npm run verify:pack # tarball contents + clean-install verification (does not publish)
 npm run verify      # syntax check + all of the above
 ```
