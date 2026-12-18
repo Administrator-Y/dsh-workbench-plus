@@ -20,6 +20,15 @@
 - 单测 **256** 条：移除 More-tools 菜单测试，新增 `retired More-tools dock rows` 断言不注入 / 不注册该插槽，打包白名单把已删除符号列为不得出现。
 - 真实浏览器布局回归 **128** 项、`verify:pack` 不变；本地与 CI 验证通过后随 0.9.26 发布到 npm。
 
+### 文档与资产
+
+- 在真实 DSH 0.3.0-rc.3 里重新截取全部 8 张插件市场截图（`assets/screenshot-*`，`screenshots.json` 清单同步）：
+  - 1–2 浅/深色会话状态条（示例数据：待确认 2 / 未读 2 / 运行中 1 / 今日 5）
+  - 3 本地文件链接 + 侧栏预览 + DSH 原生右键文件菜单
+  - 4 工作区文件右键面板的「新建终端」Shell 列表（含 PowerShell 7、Git Bash）
+  - 5 `screenshot-5-dock-side.png`（替换原 `screenshot-5-sidebar-tools.png`）显示右栏顶栏的右侧 / 底部 Dock side 两态控件
+  - 6–8 三张设置页截图；其中 8 为「右侧边栏」页的停靠 / 终端开关
+
 ---
 
 ## [0.9.25] — 2026-12-17
