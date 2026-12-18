@@ -23,7 +23,8 @@
 ### 文档与资产
 
 - 在真实 DSH 0.3.0-rc.3 里重新截取全部 8 张插件市场截图（`assets/screenshot-*`，`screenshots.json` 清单同步）：
-  - 1–2 浅/深色会话状态条（示例数据：待确认 2 / 未读 2 / 运行中 1 / 今日 5）
+  - 1 浅色会话状态条的折叠态（示例数据：待确认 2 / 未读 2 / 运行中 1 / 今日 5）
+  - 2 `screenshot-2-statusbar-popover.png`：浅色「今日」会话弹层展开态（示例会话 5 行：正在执行、等你确认、跑完了但还没看、还有一个待批准、后台又更新了一次），原深色状态条截图已移除
   - 3 本地文件链接 + 侧栏预览 + DSH 原生右键文件菜单
   - 4 工作区文件右键面板的「新建终端」Shell 列表（含 PowerShell 7、Git Bash）
   - 5 `screenshot-5-dock-side.png`（替换原 `screenshot-5-sidebar-tools.png`）显示右栏顶栏的右侧 / 底部 Dock side 两态控件
