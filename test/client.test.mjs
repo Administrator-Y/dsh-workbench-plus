@@ -69,6 +69,12 @@ describe('pure layout helpers', () => {
     assert.equal(internals.clampDockHeight(10, 900), 160)
     assert.equal(internals.clampDockHeight(2_000, 900), 675)
     assert.equal(internals.clampDockHeight(Number.NaN, 800), 336)
+    // ARIA and clamping read the same inclusive bounds, so a screen reader can
+    // never announce a maximum the keyboard / dock could not actually reach.
+    assert.deepEqual(internals.dockHeightBounds(900), { min: 160, max: 675 })
+    assert.deepEqual(internals.dockHeightBounds(300), { min: 160, max: 180 })
+    assert.deepEqual(internals.dockHeightBounds(100), { min: 160, max: 160 })
+    assert.deepEqual(internals.dockHeightBounds(Number.NaN), { min: 160, max: 600 })
   })
 
   it('normalizes stored preferences and tolerates bad values', () => {
@@ -2000,6 +2006,10 @@ describe('dock controller DOM lifecycle', () => {
       assert.equal(handle.getAttribute('aria-orientation'), 'horizontal')
       assert.equal(handle.getAttribute('tabindex'), '0')
       assert.equal(handle.getAttribute('aria-label'), 'Resize panel')
+      assert.equal(handle.getAttribute('aria-description'), internals.en.resizeAriaHint)
+      assert.equal(handle.getAttribute('aria-valuemin'), '160')
+      assert.equal(handle.getAttribute('aria-valuemax'), '675')
+      assert.equal(handle.getAttribute('aria-valuenow'), '420')
 
       // Frame style changes are observed, the rightbar column is watched for
       // Dock side chrome, and the heartbeat is running.
@@ -2129,7 +2139,7 @@ describe('dock controller DOM lifecycle', () => {
     })
   })
 
-  it('resizes from the handle, persists the height and resets on double click', () => {
+  it('resizes from the handle, persists the height and resets on double click or Enter', () => {
     const env = createDockEnvironment({ prefs: { position: 'bottom', height: 420 } })
 
     withFakeGlobals(env.globals, () => {
@@ -2152,6 +2162,7 @@ describe('dock controller DOM lifecycle', () => {
         env.frame.style.getPropertyValue('--dsh-dock-height'),
         '600px',
       )
+      assert.equal(handle.getAttribute('aria-valuenow'), '600')
 
       // Lifting the pointer commits and persists the clamped height.
       handle.dispatch('pointerup', { pointerId: 1 })
@@ -2170,8 +2181,24 @@ describe('dock controller DOM lifecycle', () => {
         env.frame.style.getPropertyValue('--dsh-dock-height'),
         '564px',
       )
+      assert.equal(handle.getAttribute('aria-valuenow'), '564')
 
-      // Double click restores the default ratio height.
+      // Enter is the keyboard equivalent of the double-click reset.
+      handle.dispatch('keydown', { key: 'Enter', preventDefault })
+      assert.equal(
+        env.frame.style.getPropertyValue('--dsh-dock-height'),
+        '378px',
+      )
+      assert.equal(JSON.parse(env.storage.getItem('dsh.workbench-plus.v1')).height, 378)
+      assert.equal(handle.getAttribute('aria-valuenow'), '378')
+
+      // Another keyboard step (the fake column still measures 500px, so the
+      // step is 500 - 16 = 484), then double click restores the default.
+      handle.dispatch('keydown', { key: 'ArrowDown', preventDefault })
+      assert.equal(
+        env.frame.style.getPropertyValue('--dsh-dock-height'),
+        '484px',
+      )
       handle.dispatch('dblclick', { preventDefault })
       assert.equal(
         env.frame.style.getPropertyValue('--dsh-dock-height'),

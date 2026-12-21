@@ -7,7 +7,7 @@ A DSH plugin that supplements four existing surfaces without adding a new sideba
 1. **Shell auto-detection** — adds installed shells that DSH does not list by default (PowerShell 7, Git Bash, WSL, Nushell) to the existing **New terminal** shell menu.
 2. **Bottom docking for the right sidebar** — the same right sidebar can dock at the bottom instead of the right edge. Its height is draggable and persists across reloads.
 3. **Local link opening** — a `file:///…` link in a transcript opens on **left click**: formats the sidebar can render (markdown, text, code, images, pdf) open in the **sidebar preview**, everything else goes to the system default application. **Right click** shows **DSH's own file menu**.
-4. **Session status bar** — a footer summary of sessions that are **waiting on you**, **unread**, or **running**, coloured by the strongest one and expandable to a cross-workspace list. Its switches live in **Settings → Workbench Plus**.
+4. **Session status bar** — a footer summary of sessions that are **waiting on you**, **unread**, or **running**, with a fixed semantic colour for each chip, expandable to a cross-workspace list. Its switches live in **Settings → Workbench Plus**.
 
 The settings page lives in **Settings → Workbench Plus** and has three tabs: **Status bar**, **Local file links**, and **Right sidebar**. The Right sidebar tab contains two switches: **Docking** and **Terminal**.
 
@@ -39,6 +39,7 @@ The settings page lives in **Settings → Workbench Plus** and has three tabs: *
 - Also in bottom mode, the sidebar's **expand and collapse** button glyphs are rotated 90° clockwise (DSH's own icon reused: the right-edge divider becomes a bottom line), so the style is identical by construction; docking back to the right, or a narrow window, keeps the stock orientation. Only the graphic is transformed — tooltip, shortcut and click behavior stay untouched.
 - **Dock side control in the right-sidebar top strip**: an expanded right sidebar gets a two-state **Right / Bottom** icon pair immediately left of **Split**. The current choice uses the theme's business accent; clicking the other switches in place, and hover/focus shows “Dock to the right / Dock to the bottom”. It uses the existing `position`, no longer depends on whether another plugin takes over the start page, and hides with **Enable bottom docking** when that master switch is off. DSH exposes no public strip slot, so the control is pinned beside `[data-dockkit-strip-chrome]` / `[data-dockkit-split-control]`; if those markers are missing the control simply does not appear (no error; docking and the stock UI still work). It is the only position switch: the old **More tools** dock/reset rows have been removed.
 - Position and height live in `localStorage` under `dsh.workbench-plus.v1`.
+- **Keyboard**: the resize handle is focusable — Up/Down arrows resize (hold Shift for larger steps) and **Enter** resets to the default height, the same as double-clicking; a screen reader gets the current height and its allowed range.
 - Switch: **Settings → Workbench Plus → Right sidebar → Docking → Enable bottom docking** (on by default). Off immediately restores DSH's original right-sidebar layout; the saved position and height are kept and come back when re-enabled. While off the top-strip Dock side control hides. No restart.
 - Drag cost: dock variables live on the **frame element** (not `:root`, so a drag frame restyles less of the document); pointer moves only record a coordinate, coalesce in rAF, skip unchanged values and no longer force a layout read on every raw pointer event; the 1s heartbeat and width tracking pause during a drag, and panel/conversation hover hit-testing is suspended. In right mode the plugin no longer publishes a width variable, removing its per-frame contribution to DSH's own width drag (the remaining width cost is first-party conversation/terminal reflow, which this plugin does not replace).
 - Bottom mode is active only at viewport widths ≥ 768px; narrow windows, the drawer sidebar and fullscreen keep DSH's original layout.
@@ -120,10 +121,12 @@ when the link can be tied to a Session; otherwise the opener's own verdict stand
 | Where | What you see |
 |---|---|
 | Sidebar foot | `Waiting N` / `Unread N` / `Running N` / `Today N`; only non-zero chips render |
-| Whole bar colour | The strongest tone present: waiting (amber) > unread (violet) > running (blue) |
+| Each chip's colour | Its own fixed semantic tone: under the default `native` palette waiting is amber, unread green and running grey (matching DSH's StateDot); switching another chip off never changes it |
 | Click any chip | A workspace-grouped list opens above; clicking a row opens that session |
 | Collapsed rail | One icon plus the combined count |
 | All counters zero | **Nothing renders**; the foot stays exactly as stock |
+
+The bar and popover also support keyboards and screen readers: opening the popover focuses its first session row (or the dialog itself for an empty filter), changing the filter follows focus into the new list, and **Escape** closes it and returns focus to the chip or rail button that opened it. Count changes are announced through a polite live region, and the collapsed rail button's accessible name includes the current counts.
 
 **How the four states are decided** (identical to the stock row dots):
 
@@ -233,7 +236,8 @@ or uninstall the old one first. The sidebar preference key changed from `dsh.sid
 ## Compatibility
 
 - Target DSH: `>=0.2.1-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0` (`engines.dsh`; the second branch keeps 0.3.x — prereleases included — from being refused as `incompatible-version`).
-- Source-level compatibility was re-checked against **DSH 0.2.2-rc.1**: all 8 first-party contracts (`terminalController.shells`, `sidebarRightTabs`/`keepMounted`, the guide actions slot, DOM attributes/grid, theme variables, client manifest, locale) still hold, and were re-verified on **0.2.2-rc.3** on 2026-11-18. See [docs/compat-dsh-0.2.2-rc.1.md](docs/compat-dsh-0.2.2-rc.1.md).
+- Compatibility record: the 8-item source audit for 0.2.2 (including the 0.2.2-rc.3 / rc.5 re-checks) stays in [docs/compat-dsh-0.2.2-rc.1.md](docs/compat-dsh-0.2.2-rc.1.md); 0.3.x support has shipped, and 0.9.26 was functionally verified on **DSH 0.3.0-rc.3** with every marketplace screenshot retaken there. When moving to a newer DSH release, re-check the DOM / service dependencies listed below item by item.
+- Local-link Host opener: DSH 0.3.x uses `remote.desktopFiles.open({ path })` (omitting `action` means the system default application; bound through `ctx.inject(["remote","remote.desktopFiles"], …)`), while 0.2.x uses the legacy `session.openWorkspacePath`. The two faces are mutually exclusive and whichever exists is bound; when both are missing (for example a pure Web `/` deployment or a Host without desktop-opening capability) the plugin **does not claim the click** and links keep DSH's stock behavior.
 - Primarily validated on Windows. macOS/Linux get Nushell detection; other shells stay with DSH's stock discovery.
 - Bottom docking relies on first-party data attributes: `[data-rightbar-col]`, `[data-sidebar-right-panel]` (`push`/`fullscreen`), `[data-sidebar-right-open]`, `[data-rightbar-collapsed]`, `[data-rightbar-fullscreen]`, `[data-side="rightbar"]` (used only to hide DSH's own rightbar resize handle).
 - The top-strip Dock side control has no public first-party slot. It uses `[data-dockkit-strip-chrome]` (the host's top-right strip chrome) and `[data-dockkit-split-control]` (the split control) as anchors, with its own `[data-wbp-dock-side]` root containing two `role="radio"` buttons (`data-wbp-dock-side-pos` = `right` / `bottom`). The plugin observes only the child list of the `[data-rightbar-col]` subtree; content changes elsewhere in the sidebar do not schedule it. If the top-strip structure changes the control is not shown; docking and the other features keep working (fail-open).
@@ -262,8 +266,8 @@ No build step; `lib/client.js` is a hand-written bundle in DSH's ModuleLoader fo
 ```powershell
 cd <插件目录>
 npm ci              # installs only the local test stub for @deepseek-ai/schemastery
-npm test            # 256 Node unit tests (fake DOM, no browser)
-npm run test:ui     # 128 real-browser layout / palette checks (headless Chrome/Chromium/Edge)
+npm test            # 260 Node unit tests (fake DOM, no browser)
+npm run test:ui     # 130 real-browser layout / palette checks (headless Chrome/Chromium/Edge)
 npm run verify:pack # market screenshot assets + tarball contents + clean-install verification (does not publish)
 npm run verify      # syntax check + all of the above
 ```

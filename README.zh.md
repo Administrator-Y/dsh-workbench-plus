@@ -7,7 +7,7 @@ DSH 工作台增强插件，提供四项互相独立、但都复用原有界面�
 1. **终端自动识别**：在现有“新建终端”的 Shell 菜单里补充本机已安装、但 DSH 默认没有列出的 Shell（PowerShell 7、Git Bash、WSL、Nushell 等），不新增侧栏、不新增菜单入口。
 2. **右侧栏底部停靠**：同一个右侧栏支持“右侧 / 底部”两种停靠位置。底部模式下可拖动上边缘调整高度，刷新后保留。
 3. **本地链接打开**：对话里的 `file:///…` 这类本地文件链接，**左键**打开——侧栏能渲染的格式（md / txt / 代码 / 图片 / pdf）走**侧栏预览**，其余交给系统默认程序；**右键**弹出 DSH 原生的文件菜单。
-4. **会话状态条**：侧栏底部汇总「待确认 / 未读 / 运行中」的会话，有内容才出现并整条变色，点开跨工作区列出命中会话、点击直达。设置页在「设置 → 工作台增强」。
+4. **会话状态条**：侧栏底部汇总「待确认 / 未读 / 运行中」的会话，有内容才出现，每个 chip 使用固定的语义色；点开跨工作区列出命中会话、点击直达。设置页在「设置 → 工作台增强」。
 
 四项能力都只做原有功能的补充，不替换 DSH 的第一方侧栏组件。
 
@@ -44,6 +44,7 @@ DSH 工作台增强插件，提供四项互相独立、但都复用原有界面�
 - 底部模式下，右侧栏的**展开/收起**按钮图标会**顺时针旋转 90°**（直接复用 DSH 原图标：右栏竖线变成底部横线），与原生图标风格完全一致；切回右侧模式或窄窗口时保持原样。只旋转图形，tooltip、快捷键和点击行为都不变。
 - **右栏顶栏的 Dock side 控件**：展开的右侧栏在「分栏」左边多一组 **右侧 / 底部** 两态图标；当前项用主题主色标出，点另一项即切换，悬停/聚焦显示「停靠于右侧 / 停靠于底部」提示。它使用现有的 `position`，不依赖开始页是否被其他插件接管；关闭「启用底部停靠」时一起隐藏。DSH 没有公开的顶栏插槽，这个控件通过 `[data-dockkit-strip-chrome]` / `[data-dockkit-split-control]` 定位贴靠，标记缺失时控件不出现（不报错，停靠和原界面仍可用）。它是唯一的位置切换入口；原「更多工具」里的两行停靠 / 重置菜单已移除。
 - 位置和高度保存在当前浏览器 localStorage（键 `dsh.workbench-plus.v1`）。
+- **键盘操作**：拖动上边缘用的手柄可聚焦——上、下方向键调整高度（按住 Shift 加快步进），**Enter** 恢复默认高度（与双击相同）；读屏器可读出当前面板高度及其允许范围。
 - 开关：**设置 → 工作台增强 → 右侧边栏 → 停靠 → 启用底部停靠**（默认开启）。关闭后立即恢复 DSH 原有的右侧栏布局，已保存的位置和高度保留、重新开启后恢复；关闭时右栏顶栏的 Dock side 控件隐藏，不需要重启。
 - 拖动性能：高度/宽度变量只写在 **frame 元素**上（避免每次都让 `:root` 全量重算样式）；指针移动只记录坐标，在 rAF 中合并、数值不变时跳过，不再在每个原始 pointermove 上强制读取布局；拖拽期间暂停 1 秒心跳、跳过宽度同步，并临时关闭面板/对话列的 hover 命中。右侧模式下不再写入宽度变量，减少 DSH 自身宽度拖动时的额外开销（宽度拖动的其余成本来自第一方对对话/终端的实时重排，插件不替换它们）。
 - 底部模式只在窗口宽度 ≥ 768px 时生效；窄窗口、抽屉侧栏和全屏模式仍使用 DSH 原有布局。
@@ -115,10 +116,12 @@ DSH 工作台增强插件，提供四项互相独立、但都复用原有界面�
 | 位置 | 显示什么 |
 |---|---|
 | 侧栏底部 | `待确认 N` / `未读 N` / `运行中 N` / `今日 N`，有内容的才出现 |
-| 整条颜色 | 取最强的一档：待确认（橙）> 未读（紫）> 运行中（蓝） |
+| 每个 chip 的颜色 | 固定自己的语义色：默认 `native` 配色下待确认橙、未读绿、运行中灰（与第一方 StateDot 一致）；关掉别的开关不会改变它的颜色 |
 | 点任意 chip | 上方弹出按工作区分组的会话列表，点行直接进会话 |
 | 侧栏折叠成窄条 | 收成一个图标 + 合并计数 |
 | 全部为 0 | **整条不渲染**，侧栏底部保持原样 |
+
+状态条和弹层支持键盘与读屏：打开弹层后焦点落在第一条会话（筛选为空时落在弹层本身），切换筛选会跟着进入新列表，**Esc** 关闭并把焦点还给触发它的 chip 或折叠按钮；计数变化会通过礼貌（polite）实时区域播报。折叠窄条的按钮读屏名称也会带上当前计数。
 
 **四种状态的判定**（与第一方行内点完全一致，不另造语义）：
 
@@ -223,8 +226,8 @@ dsh plugin --profile desktop add github:Administrator-Y/dsh-workbench-plus
 ## 兼容性
 
 - 目标 DSH 版本：`>=0.2.1-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0`（在 `engines.dsh` 中声明；第二个分支是为了让 0.3.x（含预发布）不被判成 `incompatible-version`）。
-- 已在 **DSH 0.2.2-rc.1** 上完成源码级兼容性核对：8 项第一方契约（`terminalController.shells`、`sidebarRightTabs`/`keepMounted`、guide actions slot、DOM 属性与网格、主题变量、client manifest、locale）全部成立；2026-11-18 已在 **0.2.2-rc.3** 上复核通过；2026-12-01 在 **0.2.2-rc.5** 上重新核对 `terminalController.shells`（`@Remote` 装饰）、`sidebar.right.tab.guide.actions` slot、`sidebarRightTabs`/`openTab`/`openResource` 与 `session.openWorkspacePath` 仍然存在。核对记录见 [docs/compat-dsh-0.2.2-rc.1.md](docs/compat-dsh-0.2.2-rc.1.md)。
-- 本地链接打开依赖 Host 的 `session.openWorkspacePath` Remote（经 `ctx.inject(["remote","remote.session"], …)` 绑定）。该 Remote 缺失时（例如纯 Web `/` 部署、或 Host 无桌面打开能力）插件**不接管点击**，链接保持 DSH 原生行为。
+- 兼容性记录：0.2.2 的 8 项源码级审计（含 0.2.2-rc.3 / rc.5 复核）保留在 [docs/compat-dsh-0.2.2-rc.1.md](docs/compat-dsh-0.2.2-rc.1.md)；0.3.x 支持已落地，0.9.26 在 **DSH 0.3.0-rc.3** 实机完成功能验证并重截全部市场截图。升级到新的 DSH 版本时，仍需按下方的 DOM / service 依赖逐项复核。
+- 本地链接打开的 Host opener：DSH 0.3.x 使用 `remote.desktopFiles.open({ path })`（省略 `action` 即系统默认程序；经 `ctx.inject(["remote","remote.desktopFiles"], …)` 绑定），0.2.x 使用旧的 `session.openWorkspacePath`。两个入口互斥，存在哪个绑哪个；都缺失时（例如纯 Web `/` 部署、或 Host 无桌面打开能力）插件**不接管点击**，链接保持 DSH 原生行为。
 - 插件在 **Windows** 上完成主要验证；macOS / Linux 启用 Nushell 探测，其他 Shell 仍依赖 DSH 原有检测。
 - 底部停靠依赖第一方数据属性：
   - `[data-rightbar-col]`
@@ -262,8 +265,8 @@ dsh plugin --profile desktop add github:Administrator-Y/dsh-workbench-plus
 ```powershell
 cd <插件目录>
 npm ci              # 仅安装本地测试依赖（@deepseek-ai/schemastery 的 test/stubs 替身）
-npm test            # 256 条 Node 单测（假 DOM，不启动浏览器）
-npm run test:ui     # 128 项真实浏览器布局/配色回归（headless Chrome/Chromium/Edge）
+npm test            # 260 条 Node 单测（假 DOM，不启动浏览器）
+npm run test:ui     # 130 项真实浏览器布局/配色回归（headless Chrome/Chromium/Edge）
 npm run verify:pack # 市场截图资产 + 打包内容 + tgz 干净安装校验（不发布）
 npm run verify      # 语法检查 + 以上全部
 ```
@@ -283,7 +286,7 @@ lib/index.js          # host：terminalController.shells 集成与缓存
 lib/shells.js         # 纯探测/合并逻辑
 lib/client.js         # 浏览器：底部停靠、菜单、拖拽手柄、持久化
 locale/*.json         # 插件页元信息
-test/*.test.mjs       # Node 内置 test runner（当前 256 条）
+test/*.test.mjs       # Node 内置 test runner（当前 260 条）
 scripts/              # 真实浏览器布局回归、打包校验
 test/fixtures/ui/     # 第一方/同行插件 footer CSS 夹具与浏览器断言
 .github/workflows/ci.yml # CI：单测 + 真实浏览器回归 + 打包校验

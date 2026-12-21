@@ -109,12 +109,14 @@ function barHtml(style, palette = 'native', custom = null) {
   const chips = ['awaiting', 'unread', 'running', 'today'].map((key) => chipHtml(key, style)).join('')
   const customAttr = palette === 'custom' ? customStyleAttr(custom) : ''
   return `<div class="wbp-bar" data-tone="awaiting" data-pulse="false" data-preview="false" data-style="${style}" data-palette="${palette}" data-radius="pill" data-solid="true"${customAttr}>`
+    + '<span class="wbp-srOnly" role="status" aria-live="polite" aria-atomic="true">会话状态：待确认 2，未读 2，运行中 1，今日 5</span>'
     + `<div class="wbp-chips" role="group" aria-label="会话状态条">${chips}</div></div>`
 }
 
 function railHtml(palette = 'native', tone = 'awaiting', custom = null) {
   const customAttr = palette === 'custom' ? customStyleAttr(custom) : ''
   return `<div class="wbp-rail" data-tone="${tone}" data-pulse="false" data-style="filled" data-palette="${palette}" data-solid="true"${customAttr}>`
+    + '<span class="wbp-srOnly" role="status" aria-live="polite" aria-atomic="true">会话状态：待确认 2，未读 2，运行中 1，今日 5</span>'
     + '<button type="button" class="wbp-railButton" aria-label="会话状态条" aria-expanded="false"><span class="wbp-railBadge">4</span></button></div>'
 }
 

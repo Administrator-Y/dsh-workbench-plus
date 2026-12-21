@@ -67,4 +67,4 @@ npm run check              # 三个 lib 文件的语法检查
 
 - 不替换第一方终端/侧栏视图；只依赖第一方稳定 DOM 属性与 service，缺失时 fail-open。完整契约见 `docs/compat-dsh-0.2.2-rc.1.md`。
 - 侧栏目前只有「右侧 / 底部」两种停靠，没有独立 OS 窗口（DSH 桌面端单窗口且拒绝 `window.open`）。
-- `file://` 链接靠 Host 的 `session.openWorkspacePath` 打开，因此在纯 Web 部署（Host 无桌面）下不生效；自定义协议（`vscode:` 等）不支持。
+- `file://` 链接靠 Host opener 打开（DSH 0.3.x 为 `remote.desktopFiles.open({ path })`，0.2.x 为 `session.openWorkspacePath`），因此在纯 Web 部署（Host 无桌面）下不生效；自定义协议（`vscode:` 等）不支持。

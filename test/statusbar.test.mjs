@@ -592,6 +592,142 @@ describe('popover lifecycle while open', () => {
   })
 })
 
+describe('status popover keyboard and live announcements', () => {
+  it('moves focus to the first row, or to the dialog when the filter is empty', () => {
+    const calls = []
+    const row = {
+      focus(options) {
+        calls.push([options])
+      },
+    }
+    const popover = {
+      querySelector(selector) {
+        assert.equal(selector, '.wbp-popRow')
+        return row
+      },
+      focus(options) {
+        calls.push(['dialog', options])
+      },
+    }
+    assert.equal(internals.popoverFocusTarget(popover), row)
+    assert.equal(internals.focusPopoverOnOpen(popover), true)
+    assert.deepEqual(calls, [[{ preventScroll: true }]])
+
+    // An empty bucket renders the dialog itself with tabIndex="-1"; focus it
+    // so the keyboard is not stranded behind the fixed popover.
+    const emptyCalls = []
+    const empty = {
+      querySelector() { return null },
+      focus() { emptyCalls.push('dialog') },
+    }
+    assert.equal(internals.popoverFocusTarget(empty), empty)
+    assert.equal(internals.focusPopoverOnOpen(empty), true)
+    assert.deepEqual(emptyCalls, ['dialog'])
+
+    // A query failure falls back to the dialog; no target is a no-op.
+    const fallbackCalls = []
+    const broken = {
+      querySelector() { throw new Error('not a DOM') },
+      focus() { fallbackCalls.push('dialog') },
+    }
+    assert.equal(internals.focusPopoverOnOpen(broken), true)
+    assert.deepEqual(fallbackCalls, ['dialog'])
+    assert.equal(internals.focusPopoverOnOpen(null), false)
+
+    // A focus option an old engine rejects must not leave focus behind.
+    const retryCalls = []
+    const oldEngine = {
+      querySelector() {
+        return {
+          focus(options) {
+            if (options !== undefined) throw new TypeError('options unsupported')
+            retryCalls.push('selected')
+          },
+        }
+      },
+    }
+    assert.equal(internals.focusPopoverOnOpen(oldEngine), true)
+    assert.deepEqual(retryCalls, ['selected'])
+  })
+
+  it('returns focus to the opener only when focus is actually inside the popover', () => {
+    const row = { focusCalls: 0 }
+    const trigger = {
+      isConnected: true,
+      focusCalls: 0,
+      focus() { trigger.focusCalls += 1 },
+    }
+    const popover = { contains(node) { return node === row } }
+    assert.equal(internals.restorePopoverTriggerFocus(popover, trigger, { activeElement: row }), true)
+    assert.equal(trigger.focusCalls, 1)
+
+    // An outside click has already focused its own target; never pull focus
+    // away from it just because the popover happened to close.
+    const outside = {}
+    assert.equal(internals.restorePopoverTriggerFocus(popover, trigger, { activeElement: outside }), false)
+    assert.equal(trigger.focusCalls, 1)
+
+    // A count dropping to zero removes its chip; that node cannot receive focus.
+    assert.equal(
+      internals.restorePopoverTriggerFocus(popover, { isConnected: false, focus() { trigger.focusCalls += 1 } }, { activeElement: row }),
+      false,
+    )
+    assert.equal(trigger.focusCalls, 1)
+
+    assert.equal(internals.restorePopoverTriggerFocus(null, trigger, { activeElement: row }), false)
+    assert.equal(internals.restorePopoverTriggerFocus(popover, null, { activeElement: row }), false)
+    assert.equal(internals.restorePopoverTriggerFocus(popover, trigger, { activeElement: null }), false)
+    assert.equal(internals.restorePopoverTriggerFocus({ contains() { throw new Error('detached') } }, trigger, { activeElement: row }), false)
+    assert.equal(trigger.focusCalls, 1)
+  })
+
+  it('announces only the chips that are actually rendered, in the active language', () => {
+    const visible = [
+      { key: 'awaiting', labelKey: 'barAwaiting' },
+      { key: 'running', labelKey: 'barRunning' },
+    ]
+    const counts = { awaiting: 2, unread: 9, running: 1, today: 5 }
+    const zhT = (key) => internals.zh[key] ?? key
+    const enT = (key) => internals.en[key] ?? key
+    assert.equal(
+      internals.barLiveSummary(counts, visible, zhT),
+      '会话状态：待确认 2，运行中 1',
+    )
+    assert.equal(
+      internals.barLiveSummary(counts, visible, enT),
+      'Session status: Waiting 2, Running 1',
+    )
+    // Zero / missing counts never throw, and an empty visible list still has
+    // the sentence prefix rather than producing "undefined".
+    assert.equal(internals.barLiveSummary(null, visible, enT), 'Session status: Waiting 0, Running 0')
+    assert.equal(internals.barLiveSummary(counts, [], enT), 'Session status: ')
+  })
+
+  it('wires focus movement, trigger capture, Escape return and the live region into the component', () => {
+    const source = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
+    assert.match(source, /var triggerRef = React\.useRef\(null\);\s*var state = React\.useState\(false\);/u)
+    assert.match(source, /var liveSummary = barLiveSummary\(view\.counts, visible, t\);/u)
+    // The row list is mounted before the chips, so this post-render effect is
+    // what puts a keyboard user inside it (and follows a changed filter).
+    assert.match(
+      source,
+      /React\.useEffect\(function \(\) \{\s*if \(!popupOpen\) return undefined;\s*focusPopoverOnOpen\(popoverRef\.current\);\s*return undefined;\s*\}, \[popupOpen, mode\]\)/u,
+    )
+    // Only Escape hands focus back before closing, and only the popover's own
+    // focused element counts as "inside".
+    assert.match(source, /restorePopoverTriggerFocus\(popoverRef\.current, triggerRef\.current, document\);\s*setOpen\(false\);/u)
+    assert.match(source, /onClick: function \(event\) \{ openWith\(chip\.key, event\); \}/u)
+    assert.match(source, /triggerRef\.current = event\.currentTarget;/u)
+    // Dialog itself is focusable for an empty result.
+    assert.match(source, /role: "dialog",\s*tabIndex: -1,\s*"aria-label": translate\(t, "barTitle"\)/u)
+    // Both the wide bar and the rail carry the live sentence; the rail's
+    // accessible name is the sentence instead of only the generic title.
+    const liveRegions = source.match(/className: "wbp-srOnly",\s*role: "status",\s*"aria-live": "polite",\s*"aria-atomic": "true",\s*\}, liveSummary\)/gu)
+    assert.equal(liveRegions?.length, 2)
+    assert.match(source, /"aria-label": liveSummary,\s*"aria-haspopup": "dialog",\s*"aria-expanded": popupOpen \? "true" : "false"/u)
+  })
+})
+
 describe('relative time labels', () => {
   it('renders compact units', () => {
     // A translator that always misses falls back to the English copy, which is

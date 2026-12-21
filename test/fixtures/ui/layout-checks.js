@@ -470,6 +470,40 @@
       shows(metrics.dockSide.tooltip))
   }
 
+  function checkScreenReaderOnly() {
+    var nodes = Array.prototype.slice.call(document.querySelectorAll('.wbp-srOnly'))
+    var samples = nodes.slice(0, 4).map(function (node) {
+      var box = rect(node)
+      var style = window.getComputedStyle(node)
+      return {
+        width: box.width,
+        height: box.height,
+        position: style.position,
+        overflow: style.overflow,
+        clip: style.clip,
+        clipPath: style.clipPath,
+        role: node.getAttribute('role'),
+        live: node.getAttribute('aria-live'),
+        atomic: node.getAttribute('aria-atomic'),
+        text: node.textContent,
+      }
+    })
+    metrics.srOnly = { count: nodes.length, samples: samples }
+
+    check('screen-reader: live summary is visually hidden', nodes.length > 0 && nodes.every(function (node) {
+      var box = rect(node)
+      var style = window.getComputedStyle(node)
+      return box.width <= 1 && box.height <= 1 && style.position === 'absolute' && style.overflow === 'hidden'
+        && (style.clipPath.indexOf('inset') !== -1 || style.clip.indexOf('rect') !== -1)
+    }), shows(metrics.srOnly))
+    check('screen-reader: live summary is a polite atomic status sentence', nodes.length > 0 && nodes.every(function (node) {
+      return node.getAttribute('role') === 'status'
+        && node.getAttribute('aria-live') === 'polite'
+        && node.getAttribute('aria-atomic') === 'true'
+        && node.textContent.indexOf('会话状态：') === 0
+    }), shows(metrics.srOnly))
+  }
+
   window.__runLayoutChecks = function () {
     checkWideFooter('footer-no-cost', { glyph: false })
     checkWideFooter('footer-cost-meter', { glyph: false, costMeter: true })
@@ -480,6 +514,7 @@
     checkGlyphPopover()
     checkRailTones()
     checkDockSide()
+    checkScreenReaderOnly()
     return { checks: results, metrics: metrics }
   }
 })()
