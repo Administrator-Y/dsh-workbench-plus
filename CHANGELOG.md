@@ -6,6 +6,21 @@
 
 ---
 
+## [0.9.28] — 2026-12-27
+
+### 兼容 DSH 0.4.0-rc.1
+
+- **`engines.dsh` 增加 0.4 分支**：`>=0.4.0-rc.1 <0.5.0-0`。显式带预发布标签的分支才能让 `0.4.0-rc.1` 通过 semver 检查；0.2.x / 0.3.x 两段保留，不再整包被判 `incompatible-version`。
+- **本地文件预检查适配新形参**：`remote.workspaceFiles.stat(sessionId, location, signal)` 的第二个参数在 0.4 改为 `{ path, hostId? }`（绝对路径）。插件先按新形状调用；只在网关以 `gateway/bad-request` / `gateway/internal` 表示旧宿主不认对象参数时，才回退到 0.2.x / 0.3.x 的字符串 `path`。真实的 `workspace-file/not-found` 结论不重试、不隐藏。
+- **Remote 关联服务键迁移到冒号键**：`ctx.inject` 改用 `remote:desktopFiles` / `remote:session` / `remote:workspaceFiles`（Cordis 0.4 的写法），同时注册旧的 `remote.<name>` 键作为 0.2.x / 0.3.x 的兼容分支；同一命名空间只绑定一次。`remote.desktopFiles.open({ path })` 的返回值由 Remote 载体统一包成 `RemoteResult`，`ok` 仍是成功标志，无需改调用。
+
+### 测试
+
+- 单测 **263** 条（+3）：新增双键注入、`WorkspaceLocation` 形参、旧宿主字符串回退、not-found 不重试、旧 Cordis 只解析点号键的用例；真实浏览器布局断言 **130** 项；`npm run verify:pack` 通过。
+- 已在 **DSH 0.4.0-rc.1** 安装并加载验证：`desktop` profile 从 `dist/dsh-workbench-plus-0.9.28.tgz`（`file:`）安装，`list_bundles` 报告 0.9.28 `enabled: true` 且无 `error`，`list_plugins` 中 `include:workbench-plus` 的 `fiberPhase` 为 `active`；Client 端 `workbench-plus-status`（`sidebar.footer.action`）与 `workbench-plus`（`settings.section`）两个注册均为 `active`，Host 的 `Config` schema 为 `schema` 状态。
+
+---
+
 ## [0.9.27] — 2026-12-21
 
 ### 无障碍

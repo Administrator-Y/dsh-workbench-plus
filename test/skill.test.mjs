@@ -337,18 +337,17 @@ describe('local-file link skill', () => {
     )
   })
 
-  test('lets DSH 0.3.x through instead of refusing the whole package', async () => {
-    // `engines.dsh` decides installation: the old range ended at `<0.3.0-0`,
-    // which excludes 0.3.0-rc.1 as well, so every user who upgraded to 0.3.x
-    // had the package refused as `incompatible-version` — installing the
-    // latest release could not help. DSH evaluates the range with
-    // `semver.satisfies(..., { includePrerelease: true })`, so an explicit
-    // 0.3 branch covers 0.3.0-rc.1 through 0.3.9 and stops before 0.4.
+  test('lets DSH 0.3.x and 0.4.x through instead of refusing the whole package', async () => {
+    // `engines.dsh` decides installation. DSH evaluates the range with
+    // `semver.satisfies(..., { includePrerelease: true })`, so each supported
+    // line needs its own prerelease-bearing branch: a bare `<0.5.0-0` would
+    // still exclude `0.4.0-rc.1`, and the 0.3 branch alone stops before 0.4.
     const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
     const range = pkg.engines?.dsh
     assert.equal(typeof range, 'string', 'the engine range exists')
     assert.match(range, />=0\.3\.0-rc\.1/u, 'a 0.3 branch exists')
-    assert.match(range, /<0\.4\.0-0/u, 'and it still stops before 0.4')
+    assert.match(range, />=0\.4\.0-rc\.1 <0\.5\.0-0/u, 'a 0.4 branch begins at the verified rc.1')
+    assert.match(range, /<0\.4\.0-0/u, 'the 0.3 branch still stops before 0.4')
     assert.doesNotMatch(range.trim(), /<0\.3\.0-0$/u, 'the old bound is no longer the end of the range')
   })
 

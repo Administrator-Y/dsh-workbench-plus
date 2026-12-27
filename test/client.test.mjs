@@ -519,12 +519,15 @@ describe('local-file link opening', () => {
 
   it('binds the desktopFiles opener through a scoped injection', async () => {
     // DSH 0.3 removed `session.openWorkspacePath`; `desktopFiles.open` is what
-    // replaced it, so this is the face a current host answers on.
+    // replaced it. 0.4 renames the associated service key to `remote:<name>`
+    // and keeps the dotted one as a transition alias; both are registered so
+    // an older Cordis that only knows the dotted key is not stranded.
     const calls = []
+    const injected = []
     const slot = { current: null }
     const ctx = {
       inject(names, callback) {
-        assert.deepEqual(names, ['remote', 'remote.desktopFiles'])
+        injected.push([...names])
         callback({
           remote: {
             desktopFiles: {
@@ -540,6 +543,10 @@ describe('local-file link opening', () => {
 
     internals.installHostPathOpener(ctx, slot)
 
+    assert.deepEqual(injected, [
+      ['remote', 'remote:desktopFiles'],
+      ['remote', 'remote.desktopFiles'],
+    ])
     assert.equal(typeof slot.current, 'function')
     // The opener returns the whole RemoteResult so the caller can read the
     // failure code, instead of collapsing it to a boolean.
@@ -555,16 +562,21 @@ describe('local-file link opening', () => {
     // One host has one of the two faces. Binding the old one unconditionally
     // would overwrite the newer binding; binding it never would strand 0.2.x.
     const calls = []
+    const injected = []
     const slot = { current: null }
     internals.installLegacyHostPathOpener(
       {
         inject: (names, callback) => {
-          assert.deepEqual(names, ['remote', 'remote.session'])
+          injected.push([...names])
           callback({ remote: { session: { openWorkspacePath: (request) => { calls.push(request); return Promise.resolve({ ok: true }) } } } })
         },
       },
       slot,
     )
+    assert.deepEqual(injected, [
+      ['remote', 'remote:session'],
+      ['remote', 'remote.session'],
+    ])
     assert.deepEqual(await slot.current('D:\\a\\b.html'), { ok: true })
     assert.deepEqual(calls, [{ path: 'D:\\a\\b.html' }])
 
@@ -924,17 +936,18 @@ describe('local-file link right-click menu', () => {
 
   it('binds the workspace-files pre-check through a scoped injection', async () => {
     const calls = []
+    const injected = []
     const slot = { current: null }
     internals.installPathVerifier(
       {
         inject(names, callback) {
-          assert.deepEqual(names, ['remote', 'remote.workspaceFiles'])
+          injected.push([...names])
           callback({
             remote: {
               workspaceFiles: {
-                stat(sessionId, path) {
-                  calls.push({ sessionId, path })
-                  return Promise.resolve({ ok: true, value: { absolutePath: path } })
+                stat(sessionId, location) {
+                  calls.push({ sessionId, location })
+                  return Promise.resolve({ ok: true, value: { absolutePath: location.path } })
                 },
               },
             },
@@ -944,12 +957,97 @@ describe('local-file link right-click menu', () => {
       slot,
     )
 
+    assert.deepEqual(injected, [
+      ['remote', 'remote:workspaceFiles'],
+      ['remote', 'remote.workspaceFiles'],
+    ])
     assert.equal(typeof slot.current, 'function')
     assert.deepEqual(await slot.current('session-abc', 'D:\\a\\b.html'), {
       ok: true,
       value: { absolutePath: 'D:\\a\\b.html' },
     })
-    assert.deepEqual(calls, [{ sessionId: 'session-abc', path: 'D:\\a\\b.html' }])
+    assert.deepEqual(calls, [{ sessionId: 'session-abc', location: { path: 'D:\\a\\b.html' } }])
+  })
+
+  it('retries the pre-check with the pre-0.4 string path only when the location shape is rejected', async () => {
+    const calls = []
+    const slot = { current: null }
+    internals.installPathVerifier(
+      {
+        inject: (_names, callback) => callback({
+          remote: {
+            workspaceFiles: {
+              stat(sessionId, argument) {
+                calls.push({ sessionId, argument })
+                if (typeof argument === 'string') return Promise.resolve({ ok: true, value: { absolutePath: argument } })
+                return Promise.resolve({ ok: false, error: { code: 'gateway/internal' } })
+              },
+            },
+          },
+        }),
+      },
+      slot,
+    )
+
+    assert.deepEqual(await slot.current('session-old', 'D:\\a\\b.html'), {
+      ok: true,
+      value: { absolutePath: 'D:\\a\\b.html' },
+    })
+    assert.deepEqual(calls, [
+      { sessionId: 'session-old', argument: { path: 'D:\\a\\b.html' } },
+      { sessionId: 'session-old', argument: 'D:\\a\\b.html' },
+    ])
+  })
+
+  it('keeps a definite not-found verdict from the location-shape pre-check', async () => {
+    const calls = []
+    const slot = { current: null }
+    internals.installPathVerifier(
+      {
+        inject: (_names, callback) => callback({
+          remote: {
+            workspaceFiles: {
+              stat(sessionId, argument) {
+                calls.push({ sessionId, argument })
+                return Promise.resolve({ ok: false, error: { code: 'workspace-file/not-found' } })
+              },
+            },
+          },
+        }),
+      },
+      slot,
+    )
+
+    assert.deepEqual(await slot.current('session-abc', 'D:\\a\\missing.html'), {
+      ok: false,
+      error: { code: 'workspace-file/not-found' },
+    })
+    assert.equal(calls.length, 1, 'the legacy shape is not tried for a real verdict')
+  })
+
+  it('uses the dotted Remote key on a host whose Cordis does not know the colon key', async () => {
+    const calls = []
+    const slot = { current: null }
+    const ctx = {
+      inject(names, callback) {
+        // Pre-0.4: only the legacy injection ever resolves.
+        if (names[1] !== 'remote.desktopFiles') return
+        callback({
+          remote: {
+            desktopFiles: {
+              open(request) {
+                calls.push(request)
+                return Promise.resolve({ ok: true })
+              },
+            },
+          },
+        })
+      },
+    }
+    internals.installHostPathOpener(ctx, slot)
+    assert.equal(typeof slot.current, 'function')
+    assert.deepEqual(await slot.current('D:\\a\\b.html'), { ok: true })
+    assert.deepEqual(calls, [{ path: 'D:\\a\\b.html' }])
   })
 
   it('leaves the verifier slot empty when the Remote is absent', () => {
@@ -1358,16 +1456,19 @@ describe('terminal keepMounted supplement', () => {
 
     client.apply(ctx)
 
-    // Five scoped bindings now exist: the terminal tab registry, the
-    // desktopFiles Remote that opens local-file links on 0.3, the legacy
-    // Session Remote that did so on 0.2.x, the workspace-files Remote that
-    // pre-checks them, and DSH's context-menu service that supplies the
-    // right-click file menu. Each namespace is bound on its own so a missing one
-    // cannot wedge the whole fiber.
+    // Seven scoped bindings now exist: the terminal tab registry, the
+    // desktopFiles Remote that opens local-file links, the legacy Session
+    // Remote used on 0.2.x, the workspace-files Remote that pre-checks them,
+    // and DSH's context-menu service that supplies the right-click file menu.
+    // Each Remote namespace registers both the 0.4 colon key and the older
+    // dotted key; one binding body runs whichever key resolves first.
     assert.deepEqual(ctx.injectedServices, [
       ['sidebarRightTabs'],
+      ['remote', 'remote:desktopFiles'],
       ['remote', 'remote.desktopFiles'],
+      ['remote', 'remote:session'],
       ['remote', 'remote.session'],
+      ['remote', 'remote:workspaceFiles'],
       ['remote', 'remote.workspaceFiles'],
       ['contextMenus'],
     ])

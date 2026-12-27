@@ -225,9 +225,10 @@ dsh plugin --profile desktop add github:Administrator-Y/dsh-workbench-plus
 
 ## 兼容性
 
-- 目标 DSH 版本：`>=0.2.1-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0`（在 `engines.dsh` 中声明；第二个分支是为了让 0.3.x（含预发布）不被判成 `incompatible-version`）。
-- 兼容性记录：0.2.2 的 8 项源码级审计（含 0.2.2-rc.3 / rc.5 复核）保留在 [docs/compat-dsh-0.2.2-rc.1.md](docs/compat-dsh-0.2.2-rc.1.md)；0.3.x 支持已落地，0.9.26 在 **DSH 0.3.0-rc.3** 实机完成功能验证并重截全部市场截图。升级到新的 DSH 版本时，仍需按下方的 DOM / service 依赖逐项复核。
-- 本地链接打开的 Host opener：DSH 0.3.x 使用 `remote.desktopFiles.open({ path })`（省略 `action` 即系统默认程序；经 `ctx.inject(["remote","remote.desktopFiles"], …)` 绑定），0.2.x 使用旧的 `session.openWorkspacePath`。两个入口互斥，存在哪个绑哪个；都缺失时（例如纯 Web `/` 部署、或 Host 无桌面打开能力）插件**不接管点击**，链接保持 DSH 原生行为。
+- 目标 DSH 版本：`>=0.2.1-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0 || >=0.4.0-rc.1 <0.5.0-0`（在 `engines.dsh` 中声明）。每一段都带显式预发布起点，否则 semver 会把 `0.3.0-rc.1` / `0.4.0-rc.1` 排除，整包被判 `incompatible-version`。
+- 兼容性记录：0.2.2 的 8 项源码级审计（含 0.2.2-rc.3 / rc.5 复核）保留在 [docs/compat-dsh-0.2.2-rc.1.md](docs/compat-dsh-0.2.2-rc.1.md)；0.3.x 支持已落地，0.9.26 在 **DSH 0.3.0-rc.3** 实机完成功能验证并重截全部市场截图；0.9.28 在 **DSH 0.4.0-rc.1** 实机安装验证。升级到新的 DSH 版本时，仍需按下方的 DOM / service 依赖逐项复核。
+- 本地链接打开的 Host opener：DSH 0.4 使用 `remote.desktopFiles.open({ path })`（省略 `action` 即系统默认程序），通过新的冒号关联键 `remote:desktopFiles` 绑定，并同时注册旧的 `remote.desktopFiles` 键以兼容 0.2.x / 0.3.x；0.2.x 的 `session.openWorkspacePath` 仍作为兼容入口。两个宿主入口互斥，存在哪个绑哪个；都缺失时（例如纯 Web `/` 部署、或 Host 无桌面打开能力）插件**不接管点击**，链接保持 DSH 原生行为。
+- 预检查使用 `remote.workspaceFiles.stat`：DSH 0.4 的形参为 `(sessionId, { path, hostId? }, signal)`，0.2.x / 0.3.x 为 `(sessionId, path, signal)`；插件先发新形状，只在参数形状被拒时回退旧字符串路径。
 - 插件在 **Windows** 上完成主要验证；macOS / Linux 启用 Nushell 探测，其他 Shell 仍依赖 DSH 原有检测。
 - 底部停靠依赖第一方数据属性：
   - `[data-rightbar-col]`

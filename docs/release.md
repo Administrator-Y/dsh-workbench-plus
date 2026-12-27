@@ -147,19 +147,18 @@ npm publish --otp=123456
 
 ### ⚠️ DSH 升到 0.4 时
 
-`engines.dsh` 现在是：
+0.9.28 已按下面的步骤完成 0.4 适配，当前 `engines.dsh` 是：
 
 ```json
-"engines": { "dsh": ">=0.2.1-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0" }
+"engines": { "dsh": ">=0.2.1-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0 || >=0.4.0-rc.1 <0.5.0-0" }
 ```
 
-0.9.12 之前只有第一段。`<0.3.0-0` 会连 `0.3.0-rc.1` 一起排除：升到 0.3.x 的用户启动时整包被判 `incompatible-version`，装最新版也救不回来。DSH 的判定是 `semver.satisfies(runtimeVersion, range, { includePrerelease: true })`（见 `dsh-app-boot/plugin-compatibility.ts`），所以第二段从 0.3.0-rc.1 一路覆盖到 0.3.9，同时把 0.4.0-rc.1 挡在外面。
+0.9.12 之前只有第一段。`<0.3.0-0` 会连 `0.3.0-rc.1` 一起排除：升到 0.3.x 时整包被判 `incompatible-version`。DSH 的判定是 `semver.satisfies(runtimeVersion, range, { includePrerelease: true })`（见 `dsh-app-boot/plugin-compatibility.ts`），所以每段都必须以带预发布标签的版本开头。0.9.28 的改动：
 
-**DSH 0.4 发布后**同样会被挡，届时：
-
-1. 在 0.4 上实测四项能力
-2. 加一段 `|| >=0.4.0-rc.1 <0.5.0-0`
-3. 发新版本
+- 第三段 `>=0.4.0-rc.1 <0.5.0-0` 覆盖 0.4.0-rc.1 起的 0.4.x。
+- `workspaceFiles.stat` 改用 0.4 的 `(sessionId, { path }, signal)` 形状，旧的字符串形状只在参数被拒时回退。
+- Remote 关联键改为 `remote:desktopFiles` / `remote:session` / `remote:workspaceFiles`，旧点号键并行注册以兼容旧宿主。
+- 改动前已在 DSH 0.4.0-rc.1 实机确认可安装并加载（263 单测 / 130 UI 断言 / verify:pack 全绿）。
 
 上游 contributing.md 有一条相关警告（虽然我们现在没有 `peerDependencies`，将来若加要留意）：
 
