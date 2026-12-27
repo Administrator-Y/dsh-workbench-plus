@@ -16,6 +16,7 @@
 
 - 单测 **264** 条（+1）：锁定每个全圆/胶囊规则的 `corner-shape: round`，并确认小圆角/方形 chip 不被强制 round。
 - 真实浏览器断言 **135** 项（+5）：新增第一方 0.4.0-rc.1 `corner-shape.css` 夹具，`checkRoundShapes` 验证主题生效时各圆点/核心/转圈/胶囊的 computed corner-shape 为圆形而非 `superellipse(1.5)`、所有圆盒宽高相等，并在四个非正方形拉伸容器里保持 6×6 / 10×10 / 7×7。修复前实测唯一失败项是所有圆形元素 computed 为 `superellipse(1.5)`；修复后为 `superellipse(1)`（即 `round`）。
+- 市场截图 8 张全部在真实 DSH 0.4.0-rc.1 界面、独立演示 profile 中重拍；只展示 `TEST` / `dsh-workbench-plus` 演示工作区、示例数据与中性 `C:\dsh-demo` 路径，不含账号、头像、余额、真实工作区或用户名路径；图 3/5 使用当前 README，图 2 展示修复后的正圆/转圈。
 
 ---
 
