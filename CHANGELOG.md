@@ -6,6 +6,19 @@
 
 ---
 
+## [0.9.29] — 2026-12-28
+
+### 修复
+
+- **状态圆点变成圆角方形**：DSH 0.4 的 `dsh-client-ui-theme` 在支持 `corner-shape` 的浏览器上给所有元素及 `::before` / `::after` 统一设置 `corner-shape: superellipse(1.5)`。插件用 `border-radius: 50%` 画的 6–14px 圆点被渲染成 squircle，看起来就是圆角方形。实测这些圆盒子的宽高都相等，问题不在宽高比；原生 `StateDot.module.css` 的做法是显式 `corner-shape: round`，本插件对所有全圆和胶囊采用同一写法：状态条弹层行点与 glyph 核心、dots 模式的 `::before` 圆点、glyph 模式的 `::after` 核心、OngoingLoader 的轨道与弧线、折叠 rail 徽标、pill 形态的 chip 与计数、设置页开关轨道/滑块/信息图标、底部停靠调整手柄。小圆角/方形 chip 角仍跟随主题的 superellipse 外观，不强制改成 round。
+
+### 测试
+
+- 单测 **264** 条（+1）：锁定每个全圆/胶囊规则的 `corner-shape: round`，并确认小圆角/方形 chip 不被强制 round。
+- 真实浏览器断言 **135** 项（+5）：新增第一方 0.4.0-rc.1 `corner-shape.css` 夹具，`checkRoundShapes` 验证主题生效时各圆点/核心/转圈/胶囊的 computed corner-shape 为圆形而非 `superellipse(1.5)`、所有圆盒宽高相等，并在四个非正方形拉伸容器里保持 6×6 / 10×10 / 7×7。修复前实测唯一失败项是所有圆形元素 computed 为 `superellipse(1.5)`；修复后为 `superellipse(1)`（即 `round`）。
+
+---
+
 ## [0.9.28] — 2026-12-27
 
 ### 兼容 DSH 0.4.0-rc.1

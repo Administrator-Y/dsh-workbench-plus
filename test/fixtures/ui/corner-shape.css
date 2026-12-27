@@ -1,0 +1,20 @@
+/*
+ * DSH 0.4 theme corner-shape rules, copied from
+ * @deepseek-ai/dsh-client-ui-theme@0.4.0-rc.1 src/styles/corner-shape.css.
+ *
+ * Inside the support guard every element and its pseudo-elements get
+ * corner-shape: superellipse(1.5). A 50% border-radius then draws a squircle
+ * (which reads as a rounded square at 6-14px), so full-round shapes must opt
+ * back out with corner-shape: round in their own rule.
+ */
+@supports (corner-shape: superellipse(1.5)) {
+  :root {
+    --dsw-corner-shape: superellipse(1.5);
+  }
+
+  *,
+  *::before,
+  *::after {
+    corner-shape: var(--dsw-corner-shape);
+  }
+}

@@ -263,6 +263,7 @@ h2 { font: 600 12px/1.4 Consolas, ui-monospace, monospace; color: #444; margin: 
 <style>${read('dsh-footer.css')}</style>
 <style>${read('footer-peers.css')}</style>
 <style>${read('cost-meter-wrap.css')}</style>
+<style>${read('corner-shape.css')}</style>
 <style id="wbp-bar-css">${barCss}</style>
 </head>
 <body>
@@ -270,6 +271,8 @@ ${meta('footer · wide · no cost-meter · filled')}
 <div class="layout-grid">${footerCaseHtml({ id: 'footer-no-cost', bar: barHtml('filled') })}</div>
 ${meta('footer · wide · no cost-meter · glyph')}
 <div class="layout-grid">${footerCaseHtml({ id: 'footer-no-cost-glyph', bar: barHtml('glyph') })}</div>
+${meta('status bar · dots (round-icon regression)')}
+<div class="bar-sample" id="status-dots">${barHtml('dots')}</div>
 ${meta('footer · wide · cost-meter card active · filled')}
 <div class="layout-grid">${footerCaseHtml({ id: 'footer-cost-meter', bar: barHtml('filled'), costMeter: true })}</div>
 ${meta('footer · collapsed rail · guarded wrap rule must stay off')}

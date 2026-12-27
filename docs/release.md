@@ -158,7 +158,7 @@ npm publish --otp=123456
 - 第三段 `>=0.4.0-rc.1 <0.5.0-0` 覆盖 0.4.0-rc.1 起的 0.4.x。
 - `workspaceFiles.stat` 改用 0.4 的 `(sessionId, { path }, signal)` 形状，旧的字符串形状只在参数被拒时回退。
 - Remote 关联键改为 `remote:desktopFiles` / `remote:session` / `remote:workspaceFiles`，旧点号键并行注册以兼容旧宿主。
-- 改动前已在 DSH 0.4.0-rc.1 实机确认可安装并加载（263 单测 / 130 UI 断言 / verify:pack 全绿）。
+- 0.9.28 在 DSH 0.4.0-rc.1 实机确认可安装并加载；0.9.29 修复 DSH 0.4 全局 `corner-shape: superellipse(1.5)` 主题把状态圆点变成圆角方形的问题（264 单测 / 135 UI 断言 / verify:pack 全绿）。
 
 上游 contributing.md 有一条相关警告（虽然我们现在没有 `peerDependencies`，将来若加要留意）：
 

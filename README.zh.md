@@ -267,7 +267,7 @@ dsh plugin --profile desktop add github:Administrator-Y/dsh-workbench-plus
 cd <插件目录>
 npm ci              # 仅安装本地测试依赖（@deepseek-ai/schemastery 的 test/stubs 替身）
 npm test            # 260 条 Node 单测（假 DOM，不启动浏览器）
-npm run test:ui     # 130 项真实浏览器布局/配色回归（headless Chrome/Chromium/Edge）
+npm run test:ui     # 135 项真实浏览器布局/配色回归（headless Chrome/Chromium/Edge）
 npm run verify:pack # 市场截图资产 + 打包内容 + tgz 干净安装校验（不发布）
 npm run verify      # 语法检查 + 以上全部
 ```
@@ -287,7 +287,7 @@ lib/index.js          # host：terminalController.shells 集成与缓存
 lib/shells.js         # 纯探测/合并逻辑
 lib/client.js         # 浏览器：底部停靠、菜单、拖拽手柄、持久化
 locale/*.json         # 插件页元信息
-test/*.test.mjs       # Node 内置 test runner（当前 260 条）
+test/*.test.mjs       # Node 内置 test runner（当前 264 条）
 scripts/              # 真实浏览器布局回归、打包校验
 test/fixtures/ui/     # 第一方/同行插件 footer CSS 夹具与浏览器断言
 .github/workflows/ci.yml # CI：单测 + 真实浏览器回归 + 打包校验

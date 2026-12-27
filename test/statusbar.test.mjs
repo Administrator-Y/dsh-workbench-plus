@@ -1008,6 +1008,37 @@ describe('status bar styles', () => {
     assert.match(source, /data-style": settings\.style,\s*\n\s*"data-palette": settings\.palette,\s*\n\s*"data-solid": settings\.solid/u, 'collapsed rail carries the same settings')
   })
 
+  it('opts every full-round status shape out of the DSH 0.4 corner-shape theme', () => {
+    // DSH 0.4's theme sets corner-shape: superellipse(1.5) on every element and
+    // pseudo-element. A 50%-radius box then draws a squircle (a rounded square
+    // at 6-14px) unless its own rule pairs corner-shape: round with border-radius.
+    // First-party StateDot.module.css does exactly this; keep every plugin
+    // circle and capsule on the same opt-out list.
+    const mustBeRound = (css, selector) => {
+      const escaped = selector.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
+      const match = new RegExp(`^\\s*${escaped}`, 'mu').exec(css)
+      assert.notEqual(match, null, `${selector} rule exists`)
+      const block = css.slice(match.index, css.indexOf('}', match.index))
+      assert.match(block, /corner-shape: round;/u, `${selector} keeps circular corners`)
+    }
+    for (const selector of [
+      '.wbp-dot {',
+      '.wbp-pop[data-style="glyph"] .wbp-dot::after {',
+      '.wbp-bar[data-style="dots"] .wbp-chip::before {',
+      '.wbp-bar[data-style="glyph"] .wbp-glyph::after {',
+      '.wbp-glyphTrack, .wbp-glyphArc {',
+      '.wbp-railBadge {',
+      '.wbp-bar[data-radius="pill"] .wbp-chip, .wbp-bar[data-radius="pill"] .wbp-chipCount {',
+      '.wbp-switchTrack {',
+      '.wbp-switchThumb {',
+      '.wbp-info {',
+    ]) mustBeRound(internals.BAR_CSS, selector)
+    mustBeRound(internals.DOCK_CSS, '[data-dsh-dock-handle]::after {')
+    // The small and square chip radii are not effectively uncapped: they follow
+    // the theme's superellipse surface instead of forcing every chip to round.
+    assert.doesNotMatch(internals.BAR_CSS, /^\.wbp-chip \{[^}]*corner-shape:/mu, 'small/square chips keep the theme surface')
+  })
+
   it('restores a wrapping footer row while the status bar is mounted', () => {
     // First-party `.footerActions` is a single non-wrapping flex row. cost-meter
     // turns the shared footer outlet into a wrapping container, but only while

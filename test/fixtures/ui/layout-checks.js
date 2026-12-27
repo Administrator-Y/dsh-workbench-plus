@@ -504,6 +504,114 @@
     }), shows(metrics.srOnly))
   }
 
+  /* ── circular icons under the DSH 0.4 global corner-shape theme ───────── */
+
+  function checkRoundShapes() {
+    var supported = !!(window.CSS && window.CSS.supports && window.CSS.supports('corner-shape', 'superellipse(1.5)'))
+    // `round` is the authored value; Chromium serializes its computed value as
+    // the equivalent superellipse(1) once subpixel corner interpolation applies.
+    var isRound = function (value) { return value === 'round' || value === 'superellipse(1)' }
+    var pillBar = document.querySelector('#palette-bar-native .wbp-bar')
+    var glyphBar = document.querySelector('#footer-no-cost-glyph .wbp-bar')
+    var dotsBar = document.getElementById('status-dots')
+    var rail = document.getElementById('rail-cool-running')
+    var filledPop = document.getElementById('pop-native-filled')
+    var glyphPop = document.getElementById('pop-native-glyph')
+
+    var filledDot = filledPop.querySelector('.wbp-dot[data-dot="warning"]')
+    var glyphDot = glyphPop.querySelector('.wbp-dot[data-dot="warning"]')
+    var glyphDotAfter = window.getComputedStyle(glyphDot, '::after')
+    var dotsChip = dotsBar.querySelector('.wbp-chip')
+    var dotsBefore = window.getComputedStyle(dotsChip, '::before')
+    var glyph = glyphBar.querySelector('.wbp-glyph[data-glyph="awaiting"]')
+    var glyphAfter = window.getComputedStyle(glyph, '::after')
+    var trackStyle = window.getComputedStyle(glyphBar.querySelector('.wbp-glyphTrack'))
+    var arcStyle = window.getComputedStyle(glyphBar.querySelector('.wbp-glyphArc'))
+
+    var roundValues = {
+      filledDot: window.getComputedStyle(filledDot).cornerShape,
+      glyphDot: window.getComputedStyle(glyphDot).cornerShape,
+      glyphDotAfter: glyphDotAfter.cornerShape,
+      dotsBefore: dotsBefore.cornerShape,
+      glyphAfter: glyphAfter.cornerShape,
+      track: trackStyle.cornerShape,
+      arc: arcStyle.cornerShape,
+      chip: window.getComputedStyle(pillBar.querySelector('.wbp-chip')).cornerShape,
+      chipCount: window.getComputedStyle(pillBar.querySelector('.wbp-chipCount')).cornerShape,
+      railBadge: window.getComputedStyle(rail.querySelector('.wbp-railBadge')).cornerShape,
+    }
+
+    var geometry = {
+      filledDot: rect(filledDot),
+      glyphDot: rect(glyphDot),
+      glyph: rect(glyph),
+      dotsBefore: { width: dotsBefore.width, height: dotsBefore.height },
+      glyphAfter: { width: glyphAfter.width, height: glyphAfter.height },
+      glyphDotAfter: { width: glyphDotAfter.width, height: glyphDotAfter.height },
+      track: { width: trackStyle.width, height: trackStyle.height },
+      arc: { width: arcStyle.width, height: arcStyle.height },
+    }
+
+    var square = function (box) { return box.width === box.height }
+    metrics.roundShapes = { supported: supported, roundValues: roundValues, geometry: geometry }
+
+    if (supported) {
+      check('round icons: DSH corner-shape theme is active for ordinary surfaces',
+        window.getComputedStyle(filledPop.querySelector('.wbp-pop')).cornerShape.indexOf('superellipse') === 0,
+        shows(window.getComputedStyle(filledPop.querySelector('.wbp-pop')).cornerShape))
+      check('round icons: every dot, core, spinner ring and full-round pill opts out with corner-shape: round',
+        Object.keys(roundValues).every(function (key) { return isRound(roundValues[key]) }), shows(roundValues))
+    }
+    check('round icons: all circular boxes have equal width and height',
+      square(geometry.filledDot) && square(geometry.glyphDot) && square(geometry.glyph)
+        && square(geometry.dotsBefore) && square(geometry.glyphAfter) && square(geometry.glyphDotAfter)
+        && square(geometry.track) && square(geometry.arc),
+      shows({ geometry: geometry, square: Object.keys(geometry).map(function (key) { return key + ':' + square(geometry[key]) }) }))
+
+    // Hostile-parent probe: four non-square flex hosts that stretch their child.
+    // The 6px dot must keep its 6x6 box regardless of the host's aspect ratio.
+    var host = document.createElement('div')
+    host.style.cssText = 'position:absolute;left:-99999px;top:0;display:flex;align-items:stretch;visibility:hidden;'
+    var probe = document.createElement('span')
+    probe.className = 'wbp-dot'
+    probe.setAttribute('data-dot', 'warning')
+    host.appendChild(probe)
+    document.body.appendChild(host)
+    var ratios = [{ width: 120, height: 120 }, { width: 80, height: 120 }, { width: 130, height: 90 }, { width: 70, height: 160 }]
+    var probes = ratios.map(function (size) {
+      host.style.width = size.width + 'px'
+      host.style.height = size.height + 'px'
+      var box = rect(probe)
+      return { host: size, dot: box, ok: box.width === 6 && box.height === 6 }
+    })
+    document.body.removeChild(host)
+    metrics.roundShapes.stretchProbes = probes
+    check('round icons: a 6px dot stays 6x6 inside four non-square stretch hosts',
+      probes.every(function (item) { return item.ok }), shows(probes))
+
+    // The dot style paints through ::before, and the glyph style through a
+    // visible .wbp-glyph. Force the owning chip to stretch its flex children
+    // and check both keep their intended square geometry.
+    var probeHost = document.createElement('div')
+    probeHost.style.cssText = 'position:absolute;left:-99999px;top:0;visibility:hidden;'
+    probeHost.innerHTML = '<div class="wbp-bar" data-style="dots" data-palette="native" data-radius="pill">'
+      + '<div class="wbp-chips"><button type="button" class="wbp-chip" data-chip="awaiting" style="align-items:stretch;animation:none">'
+      + '<span class="wbp-glyph" data-glyph="awaiting"></span><span class="wbp-chipLabel">待确认</span>'
+      + '<span class="wbp-chipCount"><span>1</span></span></button></div></div>'
+    document.body.appendChild(probeHost)
+    var stretchedChip = probeHost.querySelector('.wbp-chip')
+    var stretchedBefore = window.getComputedStyle(stretchedChip, '::before')
+    var dotsProbe = { width: stretchedBefore.width, height: stretchedBefore.height }
+    var stretchedBar = probeHost.querySelector('.wbp-bar')
+    stretchedBar.setAttribute('data-style', 'glyph')
+    var glyphProbe = rect(probeHost.querySelector('.wbp-glyph'))
+    document.body.removeChild(probeHost)
+    metrics.roundShapes.chipProbes = { dotsBefore: dotsProbe, glyph: glyphProbe }
+    check('round icons: chip pseudo-dot and glyph keep square geometry inside a stretched button',
+      dotsProbe.width === '7px' && dotsProbe.height === '7px' && glyphProbe.width === 10 && glyphProbe.height === 10,
+      shows(metrics.roundShapes.chipProbes))
+  }
+
   window.__runLayoutChecks = function () {
     checkWideFooter('footer-no-cost', { glyph: false })
     checkWideFooter('footer-cost-meter', { glyph: false, costMeter: true })
@@ -515,6 +623,7 @@
     checkRailTones()
     checkDockSide()
     checkScreenReaderOnly()
+    checkRoundShapes()
     return { checks: results, metrics: metrics }
   }
 })()
