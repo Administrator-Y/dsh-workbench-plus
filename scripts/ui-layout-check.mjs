@@ -67,8 +67,8 @@ async function loadBarCss() {
   return `${dockCss}\n${css}`
 }
 
-const CHIP_LABELS = { awaiting: '待确认', unread: '未读', running: '运行中', today: '今日' }
-const CHIP_COUNTS = { awaiting: 2, unread: 2, running: 1, today: 5 }
+const CHIP_LABELS = { awaiting: '待确认', failed: '失败', unread: '未读', running: '运行中', today: '今日' }
+const CHIP_COUNTS = { awaiting: 2, failed: 1, unread: 2, running: 1, today: 5 }
 
 /** The same spinner markup the client renders inside a running glyph. */
 function spinnerSpans() {
@@ -106,17 +106,17 @@ function customStyleAttr(custom) {
 }
 
 function barHtml(style, palette = 'native', custom = null) {
-  const chips = ['awaiting', 'unread', 'running', 'today'].map((key) => chipHtml(key, style)).join('')
+  const chips = ['awaiting', 'failed', 'unread', 'running', 'today'].map((key) => chipHtml(key, style)).join('')
   const customAttr = palette === 'custom' ? customStyleAttr(custom) : ''
   return `<div class="wbp-bar" data-tone="awaiting" data-pulse="false" data-preview="false" data-style="${style}" data-palette="${palette}" data-radius="pill" data-solid="true"${customAttr}>`
-    + '<span class="wbp-srOnly" role="status" aria-live="polite" aria-atomic="true">会话状态：待确认 2，未读 2，运行中 1，今日 5</span>'
+    + '<span class="wbp-srOnly" role="status" aria-live="polite" aria-atomic="true">会话状态：待确认 2，失败 1，未读 2，运行中 1，今日 5</span>'
     + `<div class="wbp-chips" role="group" aria-label="会话状态条">${chips}</div></div>`
 }
 
 function railHtml(palette = 'native', tone = 'awaiting', custom = null) {
   const customAttr = palette === 'custom' ? customStyleAttr(custom) : ''
   return `<div class="wbp-rail" data-tone="${tone}" data-pulse="false" data-style="filled" data-palette="${palette}" data-solid="true"${customAttr}>`
-    + '<span class="wbp-srOnly" role="status" aria-live="polite" aria-atomic="true">会话状态：待确认 2，未读 2，运行中 1，今日 5</span>'
+    + '<span class="wbp-srOnly" role="status" aria-live="polite" aria-atomic="true">会话状态：待确认 2，失败 1，未读 2，运行中 1，今日 5</span>'
     + '<button type="button" class="wbp-railButton" aria-label="会话状态条" aria-expanded="false"><span class="wbp-railBadge">4</span></button></div>'
 }
 
@@ -165,6 +165,7 @@ function popoverHtml(palette, style = 'filled', custom = null) {
     { dot: 'warning', title: '示例：等你确认这一个', group: 'TEST', time: '2 分钟' },
     { dot: 'ongoing', title: '示例：正在执行', group: 'TEST', time: '1 分钟' },
     { dot: 'done', title: '示例：跑完了但还没看', group: 'TEST', time: '35 分钟' },
+    { dot: 'error', title: '示例：运行失败', group: 'TEST', time: '1 小时' },
     { dot: 'idle', title: '示例：空闲会话', group: 'ds-workbench-plus', time: '3 小时' },
   ]
   const body = rows.map((row) => {

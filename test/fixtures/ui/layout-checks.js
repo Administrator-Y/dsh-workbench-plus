@@ -108,7 +108,7 @@
       shows({ bar: barRect, footer: footerRect }))
     check(id + ': chips container uses the bar width', chipsBoxRect.width >= footerRect.width - 36,
       shows({ chipsBoxWidth: chipsBoxRect.width, footerWidth: footerRect.width, barWidth: barRect.width }))
-    check(id + ': every chip is laid out inside its chips row', chips.length === 4 && chipRects.every(function (chip) {
+    check(id + ': every chip is laid out inside its chips row', chips.length === 5 && chipRects.every(function (chip) {
       return within(chip, chipsBoxRect, 1) && chip.width > 0 && chip.height > 0
     }), shows({ chips: chipRects, chipsBox: chipsBoxRect }))
     check(id + (glyph ? ': glyph chips stay on one row' : ': filled chips wrap inside the bar, not vertically in a squeezed strip'),
@@ -157,17 +157,17 @@
     check(id + ': bar carries the requested data-style', barStyle === (glyph ? 'glyph' : 'filled'), shows({ style: barStyle }))
     var labelEls = Array.prototype.slice.call(root.querySelectorAll('.wbp-chipLabel'))
     if (glyph) {
-      check(id + ': glyph labels are visually hidden', labelEls.length === 4 && labelEls.every(function (label) {
+      check(id + ': glyph labels are visually hidden', labelEls.length === 5 && labelEls.every(function (label) {
         return window.getComputedStyle(label).display === 'none'
       }), shows(labelEls.map(function (label) { return window.getComputedStyle(label).display })))
       var glyphWidths = Array.prototype.slice.call(root.querySelectorAll('.wbp-glyph')).map(function (glyphEl) {
         return px(window.getComputedStyle(glyphEl).width)
       })
       check(id + ': glyph marks keep their 10px / 14px stock sizes',
-        glyphWidths.length === 4 && glyphWidths[0] === 10 && glyphWidths[1] === 10 && glyphWidths[2] === 14 && glyphWidths[3] === 10,
+        glyphWidths.length === 5 && glyphWidths[0] === 10 && glyphWidths[1] === 10 && glyphWidths[2] === 10 && glyphWidths[3] === 14 && glyphWidths[4] === 10,
         shows(glyphWidths))
     } else {
-      check(id + ': filled labels are visible and take space', labelEls.length === 4 && labelEls.every(function (label) {
+      check(id + ': filled labels are visible and take space', labelEls.length === 5 && labelEls.every(function (label) {
         return window.getComputedStyle(label).display !== 'none' && rect(label).width > 0
       }), shows(labelEls.map(function (label) { return { display: window.getComputedStyle(label).display, width: rect(label).width } })))
     }
@@ -226,6 +226,7 @@
     tertiary: 'rgb(143, 149, 158)',
     secondary: 'rgb(92, 99, 112)',
     idle: 'rgb(212, 212, 212)',
+    error: 'rgb(239, 68, 68)',
   }
   var PALETTES = {
     native: { warning: COLORS.warn, ongoing: COLORS.tertiary, done: COLORS.success, idle: COLORS.idle },
@@ -240,6 +241,7 @@
     done: 'rgb(22, 163, 74)',
     today: 'rgb(168, 85, 247)',
     idle: COLORS.idle,
+    error: COLORS.error,
   }
 
   function checkPalettes() {
@@ -248,11 +250,12 @@
       var expected = PALETTES[palette]
       var pop = document.getElementById('pop-' + palette + '-filled')
       var measured = {}
-      ;['warning', 'ongoing', 'done', 'idle'].forEach(function (dot) {
+      ;['warning', 'ongoing', 'done', 'error', 'idle'].forEach(function (dot) {
         var el = pop.querySelector('.wbp-dot[data-dot="' + dot + '"]')
         measured[dot] = window.getComputedStyle(el).backgroundColor
+        var dotExpected = dot === 'error' ? COLORS.error : expected[dot]
         check('palette ' + palette + ': popover ' + dot + ' row marker uses its palette colour',
-          measured[dot] === expected[dot], shows({ got: measured[dot], expected: expected[dot] }))
+          measured[dot] === dotExpected, shows({ got: measured[dot], expected: dotExpected }))
       })
 
       var bar = document.querySelector('#palette-bar-' + palette + ' .wbp-bar')
@@ -261,6 +264,7 @@
         unread: window.getComputedStyle(bar.querySelector('.wbp-chip[data-chip="unread"]')).color,
         running: window.getComputedStyle(bar.querySelector('.wbp-chip[data-chip="running"]')).color,
         today: window.getComputedStyle(bar.querySelector('.wbp-chip[data-chip="today"]')).color,
+        failed: window.getComputedStyle(bar.querySelector('.wbp-chip[data-chip="failed"]')).color,
       }
       measured.chips = chipMetrics
       check('palette ' + palette + ': awaiting chip count is the palette warn colour',
@@ -271,6 +275,8 @@
         chipMetrics.running === expected.ongoing, shows({ got: chipMetrics.running, expected: expected.ongoing }))
       check('palette ' + palette + ': today chip keeps the caption secondary colour',
         chipMetrics.today === COLORS.secondary, shows({ got: chipMetrics.today, expected: COLORS.secondary }))
+      check('palette ' + palette + ': failed chip keeps the stock error colour',
+        chipMetrics.failed === COLORS.error, shows({ got: chipMetrics.failed, expected: COLORS.error }))
       paletteMetrics[palette] = measured
     })
     metrics.palettes = paletteMetrics
@@ -278,7 +284,7 @@
 
   function checkCustomPalette() {
     var pop = document.getElementById('pop-custom-filled')
-    ;['warning', 'ongoing', 'done', 'idle'].forEach(function (dot) {
+    ;['warning', 'ongoing', 'done', 'error', 'idle'].forEach(function (dot) {
       var el = pop.querySelector('.wbp-dot[data-dot="' + dot + '"]')
       var got = window.getComputedStyle(el).backgroundColor
       check('palette custom: popover ' + dot + ' row marker takes the custom colour',
@@ -291,6 +297,7 @@
       unread: window.getComputedStyle(bar.querySelector('.wbp-chip[data-chip="unread"]')).color,
       running: window.getComputedStyle(bar.querySelector('.wbp-chip[data-chip="running"]')).color,
       today: window.getComputedStyle(bar.querySelector('.wbp-chip[data-chip="today"]')).color,
+      failed: window.getComputedStyle(bar.querySelector('.wbp-chip[data-chip="failed"]')).color,
     }
     check('palette custom: awaiting chip count takes the custom warn colour',
       chipMetrics.awaitingCount === CUSTOM.warning, shows({ got: chipMetrics.awaitingCount, expected: CUSTOM.warning }))
@@ -300,6 +307,8 @@
       chipMetrics.running === CUSTOM.ongoing, shows({ got: chipMetrics.running, expected: CUSTOM.ongoing }))
     check('palette custom: today chip takes the custom today colour',
       chipMetrics.today === CUSTOM.today, shows({ got: chipMetrics.today, expected: CUSTOM.today }))
+    check('palette custom: failed chip keeps the stock error colour (failures are not a palette key)',
+      chipMetrics.failed === COLORS.error, shows({ got: chipMetrics.failed, expected: COLORS.error }))
 
     // Today only joins the palette under data-palette="custom"; presets keep
     // the neutral secondary colour (checked in checkPalettes above).

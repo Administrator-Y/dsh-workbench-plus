@@ -78,7 +78,7 @@ describe('pure layout helpers', () => {
   })
 
   it('normalizes stored preferences and tolerates bad values', () => {
-    const bar = { enabled: true, awaiting: true, unread: true, running: true, today: false, pulse: true, style: 'filled', palette: 'native', custom: { awaiting: '#f59e0b', unread: '#7c3aed', running: '#4176e6', today: '#61666b' }, radius: 'pill', solid: true }
+    const bar = { enabled: true, awaiting: true, failed: true, unread: true, running: true, today: false, pulse: true, style: 'filled', palette: 'native', custom: { awaiting: '#f59e0b', unread: '#7c3aed', running: '#4176e6', today: '#61666b' }, radius: 'pill', solid: true }
     const om = internals.defaultOpenMode()
     assert.deepEqual(internals.normalizePrefs({ position: 'bottom', height: '420' }), {
       position: 'bottom',
@@ -180,7 +180,7 @@ describe('pure layout helpers', () => {
   })
 
   it('reads and writes preferences without throwing on storage failure', () => {
-    const bar = { enabled: true, awaiting: true, unread: true, running: true, today: false, pulse: true, style: 'filled', palette: 'native', custom: { awaiting: '#f59e0b', unread: '#7c3aed', running: '#4176e6', today: '#61666b' }, radius: 'pill', solid: true }
+    const bar = { enabled: true, awaiting: true, failed: true, unread: true, running: true, today: false, pulse: true, style: 'filled', palette: 'native', custom: { awaiting: '#f59e0b', unread: '#7c3aed', running: '#4176e6', today: '#61666b' }, radius: 'pill', solid: true }
     const om = internals.defaultOpenMode()
     const map = new Map()
     const storage = {
@@ -289,12 +289,15 @@ describe('local-file link opening', () => {
     }
   })
 
-  /** Build a document double that records capture-phase click listeners. */
-  function createClickDocument() {
+  /** Build a document double that records capture-phase click / pointer listeners. */
+  function createClickDocument(options = {}) {
     const listeners = []
     return {
       listeners,
       baseURI: 'https://127.0.0.1:10584/',
+      getSelection() {
+        return typeof options.selection === 'function' ? options.selection() : (options.selection ?? null)
+      },
       addEventListener(type, listener, capture) {
         listeners.push({ type, listener, capture })
       },
@@ -320,6 +323,12 @@ describe('local-file link opening', () => {
           ...extra,
         }
         for (const entry of [...listeners]) if (entry.type === 'click') entry.listener(event)
+        return event
+      },
+      /** Dispatch a capture-phase pointerdown, as a mouse press would. */
+      pointerDown(extra = {}) {
+        const event = { button: 0, clientX: 0, clientY: 0, ...extra }
+        for (const entry of [...listeners]) if (entry.type === 'pointerdown') entry.listener(event)
         return event
       },
     }
@@ -380,8 +389,9 @@ describe('local-file link opening', () => {
         return Promise.resolve({ ok: true })
       },
     })
-    assert.equal(document.listeners.length, 1)
-    assert.equal(document.listeners[0].capture, true)
+    assert.equal(document.listeners.length, 2)
+    assert.ok(document.listeners.every((entry) => entry.capture === true))
+    assert.deepEqual(document.listeners.map((entry) => entry.type).sort(), ['click', 'pointerdown'])
 
     const event = document.click(createAnchorTarget('file:///D:/a/report.html'))
 
@@ -391,6 +401,46 @@ describe('local-file link opening', () => {
 
     dispose()
     assert.equal(document.listeners.length, 0)
+  })
+
+  it('leaves multi-clicks, text drags and active selections to the selection guard', () => {
+    const document = createClickDocument()
+    const opened = []
+    const dispose = internals.installLocalLinkOpener({
+      document,
+      getOpenPath: () => (path) => {
+        opened.push(path)
+        return { ok: true }
+      },
+    })
+    const target = createAnchorTarget('file:///D:/a/report.md')
+
+    // A double / triple click must not open the file twice or three times.
+    assert.equal(document.click(target, { detail: 2 }).preventDefaultCalls, 0)
+    assert.equal(document.click(target, { detail: 3 }).preventDefaultCalls, 0)
+    // A pointer that travelled more than 4px between press and click is a drag.
+    document.pointerDown({ clientX: 10, clientY: 10 })
+    assert.equal(document.click(target, { detail: 1, clientX: 30, clientY: 10 }).preventDefaultCalls, 0)
+    // Movement within the threshold is still a click.
+    document.pointerDown({ clientX: 10, clientY: 10 })
+    assert.equal(document.click(target, { detail: 1, clientX: 12, clientY: 11 }).preventDefaultCalls, 1)
+    // Keyboard / assistive activation reports detail 0 and always goes through.
+    assert.equal(document.click(target, { detail: 0 }).preventDefaultCalls, 1)
+    dispose()
+
+    const selected = createClickDocument({ selection: { isCollapsed: false } })
+    const selectedOpened = []
+    const disposeSelected = internals.installLocalLinkOpener({
+      document: selected,
+      getOpenPath: () => (path) => {
+        selectedOpened.push(path)
+        return { ok: true }
+      },
+    })
+    assert.equal(selected.click(target, { detail: 1 }).preventDefaultCalls, 0)
+    disposeSelected()
+    assert.deepEqual(selectedOpened, [])
+    assert.deepEqual(opened, ['D:\\a\\report.md', 'D:\\a\\report.md'])
   })
 
   it('leaves http(s) links and modified clicks alone', () => {

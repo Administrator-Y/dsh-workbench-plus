@@ -6,6 +6,23 @@
 
 ---
 
+## [0.9.30] — 2026-12-28
+
+### 修复
+
+- **子代理运行状态漏报**：`runningChildCount` 改读第一方客户端的 `projectionsBySession[parent].values.subagentCatalog`，并用每个子代理自身的 `SessionStatus.running` 判断是否在跑；旧代码遍历 `list.ids` 且比较客户端不存在的 `parentSessionId`，导致子代理计数恒为 0，主会话停下而后台子代理仍运行时「运行中」chip 和折叠徽标都不显示它。无 catalog 的旧快照回退到客户端的 `parentId` 字段。
+- **无标题会话显示「未命名会话」**：标题回退改为读取第一方 `displayTitle`（持久标题 → 项目目录名），只有 `displayTitle` 也等于 session id 时才保留未命名占位。
+- **失败任务显示成绿色「未读」**：读取 `SessionStatus.completionFailed`，新增独立「失败」chip（默认开启，固定使用第一方 `state-error-primary` 错误红，不随配色预设变化）与弹层行点 `data-dot="error"`；失败会话计入「失败」而非「未读」，避免把出错当成顺利跑完，也避免与「未读」重复计数。
+- **折叠窄条徽标重复计数**：`deriveStatusView` 新增按会话去重的 `counts.attention`，`attentionTotal` 优先使用它；同一会话同时处于「未读 + 运行中」或「待确认 + 运行中」时，窄条徽标按 1 个会话计，不再把 chip 计数直接相加。
+- **原生「标为已读」后状态条未读清不掉**：移除浏览器本地的 `lastSeen` 时间戳账本（`dsh.workbench-plus.seen.v1`）、`markSeen` / `seenTransitions` / `nextSeenStamp` 和打开会话时的写戳逻辑；「未读」完全由 Host 的 `completionUnread` 决定，第一方右键「标为已读」或读状态变化会立即反映到状态条。
+- **双击本地链接开两份、拖选文字误打开文件**：`installLocalLinkOpener` 现在像第一方 `MarkdownAnchor` 一样尊重选择守卫——多击（`detail > 1`）、按下到松开位移超过 4px 的拖动、存在非折叠文本选区时都不接管；键盘/辅助技术触发（`detail === 0`）仍正常放行，并补充 `pointerdown` 捕获监听及卸载清理。
+### 测试
+
+- 单测 **266** 条（+2 净增）：覆盖本地 `seen` 账本移除与 Host 已读权威、失败红点与失败 chip、失败替换未读、`completionFailed` 无 `completionUnread` 的兜底、子代理 catalog 与 `parentId` 回退、`displayTitle` 回退、窄条去重、多击/拖动/选区守卫与键盘放行。
+- 真实浏览器断言 **147** 项（+12）：夹具新增「失败」chip 与弹层 `error` 行点，校验 5 个 chip 的布局、glyph 尺寸顺序（10/10/10/14/10）、各预设与自定义配色下失败标记固定为错误红。
+
+---
+
 ## [0.9.29] — 2026-12-28
 
 ### 修复

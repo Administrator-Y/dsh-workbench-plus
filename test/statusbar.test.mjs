@@ -94,6 +94,7 @@ function listOf(rows) {
 const DEFAULTS = {
   enabled: true,
   awaiting: true,
+  failed: true,
   unread: true,
   running: true,
   today: false,
@@ -128,46 +129,36 @@ describe('status bar settings', () => {
   })
 })
 
-describe('last-seen stamps', () => {
-  it('reads and writes stamps, ignoring malformed entries', () => {
-    const map = new Map()
-    const storage = {
-      getItem: (key) => (map.has(key) ? map.get(key) : null),
-      setItem: (key, value) => map.set(key, value),
+describe('host read state is authoritative', () => {
+  it('keeps no local last-seen bookkeeping in the browser', () => {
+    // The first-party `completionUnread` already folds in read marks from the
+    // stock sidebar and the stock "Mark as read" menu item. A second local
+    // `seen` timestamp resurrected reminders the host had cleared, so the
+    // plugin must not carry one.
+    const source = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
+    assert.doesNotMatch(source, /dsh\.workbench-plus\.seen\.v1/u)
+    assert.doesNotMatch(source, /markSeen|readSeen|writeSeen|seenTransitions|nextSeenStamp/u)
+    for (const name of ['SEEN_KEY', 'SEEN_LIMIT', 'readSeen', 'writeSeen', 'nextSeenStamp', 'seenTransitions']) {
+      assert.equal(internals[name], undefined, name + ' is retired')
     }
-    assert.deepEqual(internals.readSeen(storage), {})
-    internals.writeSeen(storage, { a: 10, b: 20 })
-    assert.deepEqual(internals.readSeen(storage), { a: 10, b: 20 })
-
-    map.set(internals.SEEN_KEY, JSON.stringify({ good: 5, bad: 'x', negative: -1 }))
-    assert.deepEqual(internals.readSeen(storage), { good: 5 })
   })
 
-  it('never throws when storage is missing or broken', () => {
-    assert.deepEqual(internals.readSeen(null), {})
-    assert.doesNotThrow(() => internals.writeSeen(null, { a: 1 }))
-    const throwing = {
-      getItem() { throw new Error('no storage') },
-      setItem() { throw new Error('no storage') },
-    }
-    assert.deepEqual(internals.readSeen(throwing), {})
-    assert.doesNotThrow(() => internals.writeSeen(throwing, { a: 1 }))
-  })
-
-  it('trims the oldest stamps beyond the limit', () => {
-    const map = new Map()
-    const storage = {
-      getItem: (key) => (map.has(key) ? map.get(key) : null),
-      setItem: (key, value) => map.set(key, value),
-    }
-    const seen = {}
-    for (let index = 0; index < internals.SEEN_LIMIT + 20; index += 1) seen[`s${index}`] = index + 1
-    internals.writeSeen(storage, seen)
-    const stored = internals.readSeen(storage)
-    assert.equal(Object.keys(stored).length, internals.SEEN_LIMIT)
-    // The newest survive; the oldest are what gets dropped.
-    assert.equal(stored.s0, undefined)
-    assert.equal(stored[`s${internals.SEEN_LIMIT + 19}`], internals.SEEN_LIMIT + 20)
+  it('clears unread as soon as the host clears completionUnread, even when updatedAt moves', () => {
+    const row = summaryOf('a', { updatedAt: 5_000 })
+    // A stock "Mark as read" updates the host record but leaves updatedAt
+    // alone (or moves it for unrelated metadata). The plugin must not invent
+    // an unread state from its own timestamp comparison.
+    assert.equal(internals.classifySession(row, statusOf({ completionUnread: false }), 0).unread, false)
+    const view = internals.deriveStatusView({
+      list: listOf([row]),
+      workspaces: { items: [{ workspaceId: 'w', title: 'W', sessionIds: ['a'] }] },
+      statuses: new Map([['a', statusOf({ completionUnread: false })]]),
+      seen: { a: 1_000 },
+      settings: DEFAULTS,
+      now: 10_000,
+    })
+    assert.equal(view.counts.unread, 0)
+    assert.equal(view.counts.attention, 0)
   })
 })
 
@@ -222,12 +213,42 @@ describe('session classification', () => {
     assert.equal(verdict.dot, 'done')
   })
 
-  it('counts new activity only above the last-seen stamp', () => {
+  it('ties unread strictly to the host completion flag', () => {
     const row = summaryOf('a', { updatedAt: 5_000 })
-    assert.equal(internals.classifySession(row, statusOf(), 0, 4_000).unread, true)
-    assert.equal(internals.classifySession(row, statusOf(), 0, 5_000).unread, false)
-    // An unknown stamp cannot claim new activity.
-    assert.equal(internals.classifySession(row, statusOf(), 0, null).unread, false)
+    // A moved updatedAt alone is not an unread reminder.
+    assert.equal(internals.classifySession(row, statusOf(), 0).unread, false)
+    assert.equal(internals.classifySession(row, statusOf({ completionUnread: true }), 0).unread, true)
+    // A cleared host flag clears the reminder regardless of updatedAt.
+    assert.equal(internals.classifySession(row, statusOf({ completionUnread: false }), 0, 1_000, true).unread, false)
+  })
+
+  it('shows a failed completion as an error dot instead of a green done', () => {
+    const verdict = internals.classifySession(
+      summaryOf('a', { updatedAt: 5_000 }),
+      statusOf({ completionUnread: true, completionFailed: true }),
+      0,
+    )
+    assert.equal(verdict.failed, true)
+    assert.equal(verdict.unread, false, 'a failure replaces the unread bucket so it is not counted twice')
+    assert.equal(verdict.dot, 'error')
+  })
+
+  it('treats completionFailed as a failure even when the host omitted completionUnread', () => {
+    const verdict = internals.classifySession(summaryOf('a'), statusOf({ completionFailed: true }), 0)
+    assert.equal(verdict.failed, true)
+    assert.equal(verdict.unread, false)
+    assert.equal(verdict.dot, 'error')
+  })
+
+  it('lets a pending interaction outrank a failed completion in the dot', () => {
+    const verdict = internals.classifySession(
+      summaryOf('a'),
+      statusOf({ completionFailed: true, pendingInteraction: { kind: 'approval' } }),
+      0,
+    )
+    assert.equal(verdict.dot, 'warning')
+    assert.equal(verdict.awaiting, true)
+    assert.equal(verdict.failed, true)
   })
 
   it('stays idle when nothing applies', () => {
@@ -261,13 +282,12 @@ describe('counts derivation', () => {
       list,
       workspaces: { items: [{ workspaceId: 'w', title: 'W', sessionIds: ['waiting', 'done', 'busy', 'quiet'] }] },
       statuses,
-      seen: { waiting: 9_000, done: 8_000, busy: 7_000, quiet: 1_000 },
       settings: DEFAULTS,
       now: 10_000,
     })
     // `now` is 1970-01-01T00:00:10Z, so local midnight is at or before every
     // stamp used here; all four rows therefore land in "today".
-    assert.deepEqual(view.counts, { awaiting: 1, unread: 1, running: 1, today: 4 })
+    assert.deepEqual(view.counts, { awaiting: 1, failed: 0, unread: 1, running: 1, today: 4, attention: 3 })
     assert.equal(view.total, 4)
   })
 
@@ -290,7 +310,6 @@ describe('counts derivation', () => {
         archivedSessionIds: ['archived'],
       },
       statuses,
-      seen: {},
       settings: DEFAULTS,
       now: 10_000,
     })
@@ -310,7 +329,6 @@ describe('counts derivation', () => {
       list,
       workspaces: { items: [] },
       statuses: new Map(),
-      seen: {},
       settings: DEFAULTS,
       now: 10_000,
     })
@@ -328,7 +346,6 @@ describe('counts derivation', () => {
       list,
       workspaces: { items: [{ workspaceId: 'w', title: 'W', sessionIds: ['fresh', 'stale'] }] },
       statuses: new Map([['fresh', statusOf()], ['stale', statusOf()]]),
-      seen: {},
       settings: DEFAULTS,
       now,
     })
@@ -341,7 +358,6 @@ describe('counts derivation', () => {
       list,
       workspaces: { items: [{ workspaceId: 'w1', title: 'One', sessionIds: ['a'] }, { workspaceId: 'w2', title: 'Two', sessionIds: ['b'] }] },
       statuses: new Map([['a', statusOf({ completionUnread: true })], ['b', statusOf({ completionUnread: true })], ['loose', statusOf({ completionUnread: true })]]),
-      seen: {},
       settings: DEFAULTS,
       now: 10_000,
     })
@@ -351,9 +367,103 @@ describe('counts derivation', () => {
 
   it('tolerates a missing snapshot entirely', () => {
     const view = internals.deriveStatusView({ now: 10_000 })
-    assert.deepEqual(view.counts, { awaiting: 0, unread: 0, running: 0, today: 0 })
+    assert.deepEqual(view.counts, { awaiting: 0, failed: 0, unread: 0, running: 0, today: 0, attention: 0 })
     assert.deepEqual(view.groups, [])
     assert.equal(view.currentId, null)
+  })
+
+  it('counts a failed session under failed, not under unread', () => {
+    const list = listOf([summaryOf('failed')])
+    const view = internals.deriveStatusView({
+      list,
+      workspaces: { items: [{ workspaceId: 'w', title: 'W', sessionIds: ['failed'] }] },
+      statuses: new Map([['failed', statusOf({ completionUnread: true, completionFailed: true })]]),
+      settings: DEFAULTS,
+      now: 10_000,
+    })
+    assert.equal(view.counts.failed, 1)
+    assert.equal(view.counts.unread, 0)
+    assert.equal(view.counts.attention, 1)
+    assert.equal(view.groups[0].rows[0].dot, 'error')
+    assert.equal(view.groups[0].rows[0].failed, true)
+  })
+
+  it('counts a session once in the rail total even when it fills two buckets', () => {
+    // The same session can be running while an earlier completion is still
+    // unread, or waiting while running. The wide bar shows both dimensions,
+    // but the collapsed rail badge must still say "1 session".
+    const list = listOf([summaryOf('both')])
+    const view = internals.deriveStatusView({
+      list,
+      workspaces: { items: [{ workspaceId: 'w', title: 'W', sessionIds: ['both'] }] },
+      statuses: new Map([['both', statusOf({ running: true, completionUnread: true })]]),
+      settings: DEFAULTS,
+      now: 10_000,
+    })
+    assert.equal(view.counts.running, 1)
+    assert.equal(view.counts.unread, 1)
+    assert.equal(view.counts.attention, 1)
+    assert.equal(internals.attentionTotal(view.counts), 1)
+  })
+
+  it('counts running subagents from the client subagent catalog under their parent', () => {
+    // Reproduces the stock sidebar derivation: child rows live in the parent's
+    // projection catalog, and the child's own status decides whether it runs.
+    // The parent itself is NOT running here: the runtime chip has to follow
+    // the children, otherwise a background subagent is invisible.
+    const parent = summaryOf('parent', { running: false })
+    const child = summaryOf('child', { parentId: 'parent', origin: 'subagent', running: false })
+    const list = {
+      ids: ['parent'],
+      byId: { parent, child },
+      phase: 'ready',
+      projectionsBySession: {
+        parent: { values: { subagentCatalog: [{ id: 'child', mode: 'local' }] } },
+      },
+    }
+    const statuses = new Map([
+      ['parent', statusOf({ running: false })],
+      ['child', statusOf({ running: true })],
+    ])
+    assert.equal(internals.runningChildCount(list, 'parent', statuses), 1)
+    const view = internals.deriveStatusView({
+      list,
+      workspaces: { items: [{ workspaceId: 'w', title: 'W', sessionIds: ['parent'] }] },
+      statuses,
+      settings: DEFAULTS,
+      now: 10_000,
+    })
+    assert.equal(view.counts.running, 1, 'a running child marks the parent as running')
+    assert.equal(internals.attentionTotal(view.counts), 1)
+  })
+
+  it('falls back to parentId rows when no subagent catalog is present', () => {
+    const list = listOf([
+      summaryOf('parent', { running: false }),
+      summaryOf('child', { parentId: 'parent', running: false, origin: 'subagent' }),
+    ])
+    const statuses = new Map([['child', statusOf({ running: true })]])
+    assert.equal(internals.runningChildCount(list, 'parent', statuses), 1)
+    assert.equal(internals.runningChildCount(list, 'parent'), 0, 'the child summary says it is not running')
+  })
+
+  it('shows the first-party displayTitle for a session that has no title yet', () => {
+    const list = listOf([
+      summaryOf('fresh', { title: undefined, displayTitle: 'dsh-workbench-plus' }),
+      summaryOf('named', { title: 'Report', displayTitle: 'Report' }),
+      summaryOf('idonly', { title: undefined, displayTitle: 'idonly' }),
+    ])
+    const view = internals.deriveStatusView({
+      list,
+      workspaces: { items: [{ workspaceId: 'w', title: 'W', sessionIds: ['fresh', 'named', 'idonly'] }] },
+      statuses: new Map(),
+      settings: DEFAULTS,
+      now: 10_000,
+    })
+    const titles = Object.fromEntries(view.groups[0].rows.map((row) => [row.id, row.title]))
+    assert.equal(titles.fresh, 'dsh-workbench-plus')
+    assert.equal(titles.named, 'Report')
+    assert.equal(titles.idonly, '', 'a raw session id falls back to the untitled label in the view')
   })
 })
 
@@ -369,8 +479,10 @@ describe('workspace titles', () => {
 
 describe('chip visibility and tone', () => {
   it('hides a chip when its own switch is off or its count is zero', () => {
-    const counts = { awaiting: 1, unread: 0, running: 2, today: 0 }
+    const counts = { awaiting: 1, failed: 1, unread: 0, running: 2, today: 0 }
     assert.equal(internals.chipVisible('awaiting', counts, DEFAULTS), true)
+    assert.equal(internals.chipVisible('failed', counts, DEFAULTS), true)
+    assert.equal(internals.chipVisible('failed', counts, { ...DEFAULTS, failed: false }), false)
     assert.equal(internals.chipVisible('unread', counts, DEFAULTS), false)
     assert.equal(internals.chipVisible('running', counts, DEFAULTS), true)
     assert.equal(internals.chipVisible('today', counts, DEFAULTS), false)
@@ -378,27 +490,30 @@ describe('chip visibility and tone', () => {
   })
 
   it('renders nothing at all when the bar is switched off', () => {
-    const counts = { awaiting: 3, unread: 3, running: 3, today: 3 }
+    const counts = { awaiting: 3, failed: 3, unread: 3, running: 3, today: 3 }
     assert.equal(internals.chipVisible('awaiting', counts, { ...DEFAULTS, enabled: false }), false)
     assert.equal(internals.barTone(counts, { ...DEFAULTS, enabled: false }), null)
   })
 
   it('reports the strongest tone present, in urgency order', () => {
-    const both = { awaiting: 1, unread: 2, running: 3, today: 4 }
+    const both = { awaiting: 1, failed: 1, unread: 2, running: 3, today: 4 }
     assert.equal(internals.barTone(both, DEFAULTS), 'awaiting')
-    assert.equal(internals.barTone({ ...both, awaiting: 0 }, DEFAULTS), 'unread')
-    assert.equal(internals.barTone({ ...both, awaiting: 0, unread: 0 }, DEFAULTS), 'running')
+    assert.equal(internals.barTone({ ...both, awaiting: 0 }, DEFAULTS), 'failed')
+    assert.equal(internals.barTone({ ...both, awaiting: 0, failed: 0 }, DEFAULTS), 'unread')
+    assert.equal(internals.barTone({ ...both, awaiting: 0, failed: 0, unread: 0 }, DEFAULTS), 'running')
     // "today" is off by default, so it never becomes the tone until enabled.
-    assert.equal(internals.barTone({ ...both, awaiting: 0, unread: 0, running: 0 }, DEFAULTS), null)
+    assert.equal(internals.barTone({ ...both, awaiting: 0, failed: 0, unread: 0, running: 0 }, DEFAULTS), null)
     assert.equal(
-      internals.barTone({ ...both, awaiting: 0, unread: 0, running: 0 }, { ...DEFAULTS, today: true }),
+      internals.barTone({ ...both, awaiting: 0, failed: 0, unread: 0, running: 0 }, { ...DEFAULTS, today: true }),
       'today',
     )
   })
 
-  it('combines the three attention counts for the rail badge', () => {
+  it('combines the attention counts for a hand-built counts object', () => {
     assert.equal(internals.attentionTotal({ awaiting: 1, unread: 2, running: 3, today: 9 }), 6)
+    assert.equal(internals.attentionTotal({ awaiting: 1, failed: 2, unread: 3, running: 4 }), 10)
     assert.equal(internals.attentionTotal({}), 0)
+    assert.equal(internals.attentionTotal({ attention: 1, awaiting: 1, unread: 1, running: 1 }), 1, 'a derived total is already deduplicated')
   })
 })
 
@@ -927,6 +1042,7 @@ describe('status bar styles', () => {
     // The old design tinted all chips with the strongest tone, which made the
     // colour depend on which switches were on. Each chip now owns its colour.
     assert.match(internals.BAR_CSS, /\.wbp-chip\[data-chip="awaiting"\] \{ --wbp-c:/u)
+    assert.match(internals.BAR_CSS, /\.wbp-chip\[data-chip="failed"\] \{ --wbp-c: var\(--dsw-alias-state-error-primary\)/u)
     assert.match(internals.BAR_CSS, /\.wbp-chip\[data-chip="unread"\] \{ --wbp-c:/u)
     assert.match(internals.BAR_CSS, /\.wbp-chip\[data-chip="running"\] \{ --wbp-c:/u)
     // No rule may recolour every chip from the bar's tone attribute.
@@ -991,6 +1107,7 @@ describe('status bar styles', () => {
     assert.match(internals.BAR_CSS, /\.wbp-dot\[data-dot="warning"\] \{ --wbp-dot-c: var\(--wbp-a\); \}/u, 'awaiting dot uses the palette amber')
     assert.match(internals.BAR_CSS, /\.wbp-dot\[data-dot="ongoing"\] \{ --wbp-dot-c: var\(--wbp-r\); \}/u, 'running dot uses the palette running colour')
     assert.match(internals.BAR_CSS, /\.wbp-dot\[data-dot="done"\] \{ --wbp-dot-c: var\(--wbp-u\); \}/u, 'done / unread dot uses the palette unread colour')
+    assert.match(internals.BAR_CSS, /\.wbp-dot\[data-dot="error"\] \{ --wbp-dot-c: var\(--dsw-alias-state-error-primary\); \}/u, 'failed dot uses the stock error colour')
     assert.doesNotMatch(internals.BAR_CSS, /\.wbp-dot\[data-dot="(?:warning|ongoing|done)"\] \{ background:/u, 'no fixed token left on row dots')
     // The popover is its own palette / style scope, so the list still follows
     // the settings while it hangs off the collapsed rail.
@@ -1000,6 +1117,7 @@ describe('status bar styles', () => {
     assert.match(internals.BAR_CSS, /\.wbp-pop\[data-style="glyph"\] \.wbp-dot\[data-dot="ongoing"\] \{ width: 14px; height: 14px;/u, 'running row uses the 14px spinner slot')
     assert.match(internals.BAR_CSS, /\.wbp-rail\[data-tone="unread"\] \.wbp-railButton \{ color: var\(--wbp-u\); \}/u, 'rail follows the unread colour')
     assert.match(internals.BAR_CSS, /\.wbp-rail\[data-tone="running"\] \.wbp-railButton \{ color: var\(--wbp-r\); \}/u, 'rail follows the running colour')
+    assert.match(internals.BAR_CSS, /\.wbp-rail\[data-tone="failed"\] \.wbp-railButton \{ color: var\(--dsw-alias-state-error-primary\); \}/u, 'rail follows the failed colour')
     const source = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
     const pop = source.slice(source.indexOf('className: "wbp-pop"'), source.indexOf('className: "wbp-pop"') + 700)
     assert.match(pop, /"data-style": settings\.style/u, 'popover carries the active style')
@@ -1360,7 +1478,6 @@ describe('preview sample data', () => {
       list: snapshot.list,
       workspaces: snapshot.workspaces,
       statuses: snapshot.statuses,
-      seen: {},
       settings: DEFAULTS,
       now: 1_000_000,
     })
@@ -1377,7 +1494,6 @@ describe('preview sample data', () => {
       list: snapshot.list,
       workspaces: snapshot.workspaces,
       statuses: snapshot.statuses,
-      seen: {},
       settings: DEFAULTS,
       now: 1_000_000,
     })
@@ -1410,27 +1526,24 @@ describe('preview sample data', () => {
       list: snapshot.list,
       workspaces: snapshot.workspaces,
       statuses: snapshot.statuses,
-      seen: {},
       settings: { ...DEFAULTS, today: true },
       now: 1_000_000,
     })
     assert.equal(internals.barTone(view.counts, { ...DEFAULTS, today: true }), 'awaiting')
   })
 
-  it('keeps preview rows out of the last-seen bookkeeping path', () => {
-    // A sample id must never be written into the seen map, or the tidy-up would
-    // accumulate ids that can never match a real session.
+  it('never invents a failed row from preview data', () => {
+    // Failures are the one state preview data must not fake: a real failure
+    // has to be distinguishable from the synthetic samples.
     const snapshot = internals.buildPreviewSnapshot({ ids: [], byId: {} }, { items: [] }, 1_000_000)
-    const seen = {}
-    internals.deriveStatusView({
+    const view = internals.deriveStatusView({
       list: snapshot.list,
       workspaces: snapshot.workspaces,
       statuses: snapshot.statuses,
-      seen,
       settings: DEFAULTS,
       now: 1_000_000,
     })
-    assert.deepEqual(seen, {})
+    assert.equal(view.counts.failed, 0)
   })
 })
 
@@ -1452,7 +1565,6 @@ describe('real data outranks the preview', () => {
       list,
       workspaces: { items: [{ workspaceId: 'w', title: 'W', sessionIds: ['real'] }], archivedSessionIds: [] },
       statuses: new Map([['real', status]]),
-      seen: { real: now - 60_000 },
       settings: DEFAULTS,
       now,
     })
@@ -1469,6 +1581,13 @@ describe('real data outranks the preview', () => {
   it('treats an unread or running session as reason to leave preview', () => {
     assert.equal(internals.hasRealAttention(countsFor({ running: false, completionUnread: true, pendingInteraction: undefined })), true)
     assert.equal(internals.hasRealAttention(countsFor({ running: true, completionUnread: false, pendingInteraction: undefined })), true)
+  })
+
+  it('treats a failed session as reason to leave preview', () => {
+    assert.equal(
+      internals.hasRealAttention(countsFor({ running: false, completionUnread: true, completionFailed: true, pendingInteraction: undefined })),
+      true,
+    )
   })
 
   it('stays quiet for an idle session so a preview is still usable', () => {
@@ -1501,9 +1620,9 @@ describe('real data outranks the preview', () => {
   })
 })
 
-describe('the open session is never unread', () => {
+describe('status view follows the host completion flags', () => {
   /**
-   * Derive a view for one session and report whether it reads as unread.
+   * Derive a view for one session with controllable host status.
    * @param {object} options - scenario knobs.
    * @returns {object} the derived view.
    */
@@ -1518,108 +1637,45 @@ describe('the open session is never unread', () => {
       list: listOf([summary]),
       workspaces: { items: [{ workspaceId: 'w', title: 'W', sessionIds: [summary.id] }] },
       statuses: new Map([[summary.id, options.status ?? statusOf()]]),
-      seen: options.seen ?? {},
       settings: DEFAULTS,
       now,
     })
   }
 
-  it('does not flag the session that is on screen', () => {
-    // The bug: a session you are literally looking at kept its "unread" badge
-    // because only the plugin's own popover ever recorded a seen stamp.
-    const view = viewFor({ current: true, updatedAt: 1_700_000_000_000, seen: { a: 1_000 } })
+  it('marks the open session as current without attaching local unread state', () => {
+    const view = viewFor({ current: true, updatedAt: 1_700_000_000_000, extra: { seen: { a: 1 } } })
     assert.equal(view.currentId, 'a')
-    assert.equal(view.counts.unread, 0, 'the open session must not count as unread')
+    assert.equal(view.counts.unread, 0)
   })
 
-  it('still flags a session that is not on screen', () => {
-    const view = viewFor({ current: false, updatedAt: 1_700_000_000_000, seen: { a: 1_000 } })
-    assert.equal(view.counts.unread, 1)
+  it('counts a background unread reminder only when the host flags it', () => {
+    assert.equal(viewFor({ current: false, updatedAt: 1_700_000_000_000 }).counts.unread, 0)
+    assert.equal(viewFor({ current: false, status: statusOf({ completionUnread: true }) }).counts.unread, 1)
   })
 
-  it('keeps counting a current session that is genuinely waiting', () => {
-    // "You are looking at it" must not suppress a real pending interaction.
+  it('clears the reminder when the host marks the session read', () => {
+    const before = viewFor({ current: false, status: statusOf({ completionUnread: true }) })
+    const after = viewFor({ current: false, status: statusOf({ completionUnread: false }) })
+    assert.equal(before.counts.unread, 1)
+    assert.equal(after.counts.unread, 0)
+  })
+
+  it('never lets a legacy seen stamp suppress a real pending interaction', () => {
     const view = viewFor({
       current: true,
-      seen: { a: 1_700_000_000_000 },
+      extra: { seen: { a: 1_700_000_000_000 } },
       status: statusOf({ pendingInteraction: { kind: 'question' } }),
     })
     assert.equal(view.counts.awaiting, 1)
   })
 
-  it('keeps counting a current session that is running', () => {
+  it('never lets a legacy seen stamp suppress a running session', () => {
     const view = viewFor({
       current: true,
-      seen: { a: 1_700_000_000_000 },
+      extra: { seen: { a: 1_700_000_000_000 } },
       status: statusOf({ running: true }),
     })
     assert.equal(view.counts.running, 1)
-  })
-
-  it('leaves classifySession backward compatible when isCurrent is omitted', () => {
-    // The optional fifth argument keeps every existing caller and test working.
-    const verdict = internals.classifySession(
-      summaryOf('a', { updatedAt: 5_000 }),
-      statusOf(),
-      0,
-      4_000,
-    )
-    assert.equal(verdict.unread, true, 'omitting isCurrent must keep the old verdict')
-    assert.equal(
-      internals.classifySession(summaryOf('a', { updatedAt: 5_000 }), statusOf(), 0, 4_000, true).unread,
-      false,
-      'passing isCurrent=true suppresses new-activity unread',
-    )
-  })
-
-  it('does not let a seen stamp run ahead of the session update time', () => {
-    // A backwards clock jump used to leave a stamp in the future, which made the
-    // session permanently read. nextSeenStamp clamps it to the update time.
-    assert.equal(internals.nextSeenStamp(1_000, 5_000), 5_000)
-    assert.equal(internals.nextSeenStamp(9_000, 5_000), 9_000)
-    assert.equal(internals.nextSeenStamp(9_000, null), 9_000)
-    assert.equal(internals.nextSeenStamp(9_000, 0), 9_000)
-  })
-})
-
-describe('which sessions get stamped when the open session moves', () => {
-  it('stamps the session being entered', () => {
-    assert.deepEqual(internals.seenTransitions(null, 'a', 5_000), [
-      { sessionId: 'a', updatedAt: 5_000 },
-    ])
-  })
-
-  it('stamps the session being left before letting go', () => {
-    // Switching A -> B must also close out A, or a turn that finished just
-    // before the switch stays listed as unread for the rest of the day.
-    assert.deepEqual(internals.seenTransitions('a', 'b', 5_000), [
-      { sessionId: 'a', updatedAt: null },
-      { sessionId: 'b', updatedAt: 5_000 },
-    ])
-  })
-
-  it('re-stamps the same session when it updates while open', () => {
-    assert.deepEqual(internals.seenTransitions('a', 'a', 9_000), [
-      { sessionId: 'a', updatedAt: 9_000 },
-    ])
-  })
-
-  it('does nothing when no session is open', () => {
-    assert.deepEqual(internals.seenTransitions(null, null, null), [])
-    assert.deepEqual(internals.seenTransitions('a', null, null), [
-      { sessionId: 'a', updatedAt: null },
-    ])
-  })
-
-  it('ignores empty or malformed ids', () => {
-    assert.deepEqual(internals.seenTransitions('', '', null), [])
-    assert.deepEqual(internals.seenTransitions(undefined, undefined, undefined), [])
-  })
-
-  it('carries a missing update time through as null', () => {
-    assert.deepEqual(internals.seenTransitions(null, 'a'), [
-      { sessionId: 'a', updatedAt: null },
-    ])
   })
 })
 

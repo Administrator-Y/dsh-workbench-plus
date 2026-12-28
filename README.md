@@ -120,33 +120,34 @@ when the link can be tied to a Session; otherwise the opener's own verdict stand
 
 | Where | What you see |
 |---|---|
-| Sidebar foot | `Waiting N` / `Unread N` / `Running N` / `Today N`; only non-zero chips render |
-| Each chip's colour | Its own fixed semantic tone: under the default `native` palette waiting is amber, unread green and running grey (matching DSH's StateDot); switching another chip off never changes it |
+| Sidebar foot | `Waiting N` / `Failed N` / `Unread N` / `Running N` / `Today N`; only non-zero chips render |
+| Each chip's colour | Its own fixed semantic tone: under the default `native` palette waiting is amber, failed red, unread green and running grey (matching DSH's StateDot); failed always uses the first-party error colour and does not change with palette presets; switching another chip off never changes it |
 | Click any chip | A workspace-grouped list opens above; clicking a row opens that session |
 | Collapsed rail | One icon plus the combined count |
 | All counters zero | **Nothing renders**; the foot stays exactly as stock |
 
 The bar and popover also support keyboards and screen readers: opening the popover focuses its first session row (or the dialog itself for an empty filter), changing the filter follows focus into the new list, and **Escape** closes it and returns focus to the chip or rail button that opened it. Count changes are announced through a polite live region, and the collapsed rail button's accessible name includes the current counts.
 
-**How the four states are decided** (identical to the stock row dots):
+**How the five states are decided** (identical to the stock row dots):
 
 - **Waiting** — approvals, plan reviews, questions: a session has stopped for you
+- **Failed** — a run failed and is still unseen (`completionFailed`): the popover row shows a red error dot and the session counts under Failed instead of Unread; it has its own switch in Settings
 - **Running** — executing now, subagents included
-- **Unread** — finished while you were away (`completionUnread`), or activity newer than your last visit
+- **Unread** — finished successfully while you were away (`completionUnread`, failed sessions excluded). It follows DSH Host read state, so marking a session read from the stock context menu clears it from the bar immediately
 - **Today** — updated since local midnight (a bulk count, off by default)
 
-Switches live in **Settings → Workbench Plus**: the four dimensions, a master switch, the pulse animation, and the **appearance**:
+Switches live in **Settings → Workbench Plus**: the five dimensions, a master switch, the pulse animation, and the **appearance**:
 
 - **Style**: outlined / solid lead / minimal dots / gradient glow / icon + number (the stock dot and spinner with a count, no chip)
-- **Colours**: DSH native (default) / classic / cool / muted / high contrast / custom. Custom lets you set Waiting / Unread / Running / Today separately: Today is colour-pickable only in custom mode, while the presets keep it neutral. It starts from the classic three plus neutral grey and can be reset.
+- **Colours**: DSH native (default) / classic / cool / muted / high contrast / custom. Custom lets you set Waiting / Unread / Running / Today separately: Today is colour-pickable only in custom mode, while the presets keep it neutral. Failed always uses the first-party error colour and is not a palette key. It starts from the classic three plus neutral grey and can be reset.
 - **Corners**: pill / soft / square
 - **Solid emphasis**: applies to the solid lead and gradient styles
 
-Appearance changes apply immediately and every animation respects `prefers-reduced-motion`. The defaults are the first three on, “Today” off, and a gentle pulse while something waits (disabled automatically under `prefers-reduced-motion`).
+Appearance changes apply immediately and every animation respects `prefers-reduced-motion`. The defaults are Waiting, Failed, Unread and Running on, “Today” off, and a gentle pulse while something waits (disabled automatically under `prefers-reduced-motion`).
 
-**It hides when there is nothing to show — how do I check it works?** That is deliberate: with every counter at zero the whole bar stays out of the way. The cost is that a fresh install looks identical to a broken one, so Settings offers **“Preview with sample data”**: flipping it on swaps in five sample sessions (2 waiting, 2 unread, 1 running, across two workspaces) and leaves the popover fully clickable so the grouping and relative times can be judged. **The moment a real session starts waiting, finishing or running, the preview turns itself off**, so it can never hide real work. The preview is session-only — a reload restores real data, and sample rows are never handed to DSH to open.
+**It hides when there is nothing to show — how do I check it works?** That is deliberate: with every counter at zero the whole bar stays out of the way. The cost is that a fresh install looks identical to a broken one, so Settings offers **“Preview with sample data”**: flipping it on swaps in five sample sessions (2 waiting, 2 unread, 1 running, across two workspaces) and leaves the popover fully clickable so the grouping and relative times can be judged. **The moment a real session is waiting, failed, unread or running, the preview turns itself off**, so it can never hide real work. The preview is session-only — a reload restores real data, and sample rows are never handed to DSH to open.
 
-**Limits**: the bar only reads status — it never rewrites DSH's read markers, and the “newer than your last visit” half of unread uses a plugin-local timestamp. Archived sessions, blank drafts, and subagent sessions are excluded, matching what the list would actually open. If any of the three snapshot hooks is missing the whole bar disappears (fail-open) rather than leaving an empty shell.
+**Limits**: the bar only reads status — it never rewrites DSH's read markers. Unread follows the first-party Host `completionUnread` flag exactly and the plugin keeps no local “last seen” timestamps, so marking a session read from the stock menu or clearing browser storage cannot drift the counts. Failed completions are counted under Failed rather than Unread. Archived sessions, blank drafts, and subagent sessions are excluded, matching what the list would actually open. If any of the three snapshot hooks is missing the whole bar disappears (fail-open) rather than leaving an empty shell.
 
 ## Install
 
@@ -173,7 +174,7 @@ This route needs **no git** on the machine and does not touch GitHub.
 
 ### Option 2 — install a local tarball from the DSH UI
 
-1. Download `dsh-workbench-plus-0.6.3.tgz` from [Releases](https://github.com/Administrator-Y/dsh-workbench-plus/releases) to anywhere stable on the machine.
+1. Download `dsh-workbench-plus-0.9.30.tgz` from [Releases](https://github.com/Administrator-Y/dsh-workbench-plus/releases) to anywhere stable on the machine.
 2. Open DSH → **Plugins** in the left sidebar → **Add plugin**.
 3. Paste the **absolute path** of the tarball, or the absolute path of the unpacked directory, then click **Install**.
 4. Under **Installed**, make sure the **Workbench Plus** switch is **on**.
@@ -267,8 +268,8 @@ No build step; `lib/client.js` is a hand-written bundle in DSH's ModuleLoader fo
 ```powershell
 cd <插件目录>
 npm ci              # installs only the local test stub for @deepseek-ai/schemastery
-npm test            # 264 Node unit tests (fake DOM, no browser)
-npm run test:ui     # 135 real-browser layout / palette checks (headless Chrome/Chromium/Edge)
+npm test            # 266 Node unit tests (fake DOM, no browser)
+npm run test:ui     # 147 real-browser layout / palette checks (headless Chrome/Chromium/Edge)
 npm run verify:pack # market screenshot assets + tarball contents + clean-install verification (does not publish)
 npm run verify      # syntax check + all of the above
 ```
