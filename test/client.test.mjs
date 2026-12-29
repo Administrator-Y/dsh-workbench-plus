@@ -1483,6 +1483,81 @@ function createTabsRegistry(initialDefinition, options = {}) {
   }
 }
 
+/** Host ConfigForm double: snapshot store, subscribers and recorded writes. */
+function createConfigFormStub(options = {}) {
+  const listeners = new Set()
+  const writes = []
+  let snapshot = {
+    status: options.status ?? 'ready',
+    value: options.value === undefined ? { linkEnabled: true, shellEnabled: true } : options.value,
+    base: options.base ?? {},
+    user: options.user ?? {},
+    revision: options.revision ?? 1,
+    writable: options.writable !== false,
+  }
+  const emit = () => {
+    for (const listener of [...listeners]) listener()
+  }
+  const form = {
+    writes,
+    listeners,
+    getSnapshot() {
+      return snapshot
+    },
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    set(field, value) {
+      writes.push([field, value])
+      if (typeof options.set === 'function') return options.set(field, value, form)
+      form.updateValue(field, value)
+      return Promise.resolve(options.accepted !== false)
+    },
+    mutate(ops) {
+      writes.push(['mutate', ops])
+      if (typeof options.mutate === 'function') return options.mutate(ops, form)
+      return Promise.resolve(false)
+    },
+    update(patch) {
+      snapshot = { ...snapshot, ...patch }
+      emit()
+    },
+    updateValue(field, value) {
+      form.update({ value: { ...(snapshot.value || {}), [field]: value } })
+    },
+    publish(next) {
+      snapshot = next
+      emit()
+    },
+  }
+  return form
+}
+
+/** Minimal client context for Host-backed settings integration tests. */
+function createHostSettingsHarness(options = {}) {
+  const form = options.form ?? createConfigFormStub(options.formOptions ?? {})
+  const storage = createFakeStorage({
+    'dsh.workbench-plus.v1': JSON.stringify(options.prefs ?? {}),
+  })
+  const ctx = createClientCtx()
+  const formCalls = []
+  ctx.configForms = {
+    get(id) {
+      formCalls.push(id)
+      return id === internals.ENTRY_ID ? form : null
+    },
+  }
+  return { form, storage, ctx, formCalls }
+}
+
+/** The settings section's injected handler set. */
+function settingsInjectOf(ctx) {
+  return ctx.slots.state.registrations.find(
+    (entry) => entry.definition.name === 'settings.section',
+  ).definition.inject()
+}
+
 /** Run effect cleanups newest-first, the way a real plugin disposal does. */
 function runCleanups(entries) {
   for (const entry of [...entries].reverse()) {
@@ -2110,13 +2185,25 @@ function withFakeGlobals(globals, callback) {
     previous.set(name, { exists: name in globalThis, value: globalThis[name] })
     globalThis[name] = value
   }
-  try {
-    return callback()
-  } finally {
+  const restore = () => {
     for (const [name, record] of previous) {
       if (record.exists) globalThis[name] = record.value
       else delete globalThis[name]
     }
+  }
+  try {
+    const result = callback()
+    // Async tests (the Host-backed switch waits for a write to settle) must
+    // keep the fakes installed until their promise finishes, not just until
+    // the callback returns the promise.
+    if (result !== null && typeof result === "object" && typeof result.then === "function") {
+      return Promise.resolve(result).finally(restore)
+    }
+    restore()
+    return result
+  } catch (error) {
+    restore()
+    throw error
   }
 }
 
@@ -2210,10 +2297,10 @@ describe('dock controller DOM lifecycle', () => {
     })
   })
 
-  it('turns the dock off and back on through the right-sidebar switches', () => {
+  it('turns the dock off and back on through the right-sidebar switches', async () => {
     const env = createDockEnvironment({ prefs: { position: 'bottom', height: 420 } })
     const key = 'dsh.workbench-plus.v1'
-    withFakeGlobals(env.globals, () => {
+    await withFakeGlobals(env.globals, async () => {
       const ctx = createClientCtx()
       const writes = []
       ctx.configForms = {
@@ -2255,11 +2342,19 @@ describe('dock controller DOM lifecycle', () => {
 
       // Terminal auto-detection switch: persisted locally and mirrored to the
       // Host Config under its own field (never mixed with the link switch).
-      settings.onToggle('shellEnabled', false)
+      const pendingOff = settings.onToggle('shellEnabled', false)
+      // The Host write is pending: neither the switch nor the local pref has
+      // flipped yet.
+      assert.equal(settings.getHostSync('shellEnabled').phase, 'pending')
+      assert.equal(settings.getShellEnabled(), true)
+      assert.equal(JSON.parse(env.storage.getItem(key)).shellEnabled ?? true, true)
+      assert.equal(await pendingOff, true)
       assert.equal(settings.getShellEnabled(), false)
       assert.equal(JSON.parse(env.storage.getItem(key)).shellEnabled, false)
+      assert.equal(settings.getHostSync('shellEnabled').phase, 'ready')
       assert.deepEqual(writes, [['workbench-plus', 'shellEnabled', false]])
-      settings.onToggle('shellEnabled', true)
+      assert.equal(await settings.onToggle('shellEnabled', true), true)
+      assert.equal(settings.getShellEnabled(), true)
       assert.deepEqual(writes, [
         ['workbench-plus', 'shellEnabled', false],
         ['workbench-plus', 'shellEnabled', true],
@@ -2268,6 +2363,214 @@ describe('dock controller DOM lifecycle', () => {
       runCleanups(ctx.effects)
       assert.equal(env.clock.intervals.size, 0)
       assert.equal(env.frame.hasAttribute('data-dsh-dock-position'), false)
+    })
+  })
+
+  describe('Host-backed settings writes', () => {
+    const KEY = 'dsh.workbench-plus.v1'
+
+    it('waits for Host acceptance before moving the switch, prefs, or either feature half', async () => {
+      const pendingWrites = []
+      const form = createConfigFormStub({
+        set(field, value, api) {
+          return new Promise((resolve) => {
+            pendingWrites.push({ field, value, api, resolve })
+          })
+        },
+      })
+      const harness = createHostSettingsHarness({ form })
+      await withFakeGlobals({ localStorage: harness.storage }, async () => {
+        client.apply(harness.ctx)
+        const settings = settingsInjectOf(harness.ctx)
+        assert.equal(settings.getHostSync('shellEnabled').phase, 'ready')
+        assert.equal(settings.getHostSync('linkEnabled').phase, 'ready')
+
+        const shellWrite = settings.onToggle('shellEnabled', false)
+        assert.equal(settings.getHostSync('shellEnabled').phase, 'pending')
+        assert.equal(settings.getShellEnabled(), true)
+        assert.equal(JSON.parse(harness.storage.getItem(KEY)).shellEnabled, undefined)
+        assert.deepEqual(pendingWrites.map((entry) => [entry.field, entry.value]), [['shellEnabled', false]])
+        // A second click while the first write is in flight cannot queue another write.
+        assert.equal(await settings.onToggle('shellEnabled', true), false)
+        assert.equal(form.writes.length, 1)
+
+        const queuedShell = pendingWrites.shift()
+        queuedShell.api.updateValue(queuedShell.field, queuedShell.value)
+        queuedShell.resolve(true)
+        assert.equal(await shellWrite, true)
+        assert.equal(settings.getHostSync('shellEnabled').phase, 'ready')
+        assert.equal(settings.getShellEnabled(), false)
+        assert.equal(JSON.parse(harness.storage.getItem(KEY)).shellEnabled, false)
+        assert.deepEqual(form.writes, [['shellEnabled', false]])
+
+        const linkWrite = settings.onOpenMode('enabled', false)
+        assert.equal(settings.getHostSync('linkEnabled').phase, 'pending')
+        assert.equal(settings.getOpenMode().enabled, true)
+        assert.equal(JSON.parse(harness.storage.getItem(KEY)).openMode.enabled, true)
+
+        const queuedLink = pendingWrites.shift()
+        queuedLink.api.updateValue(queuedLink.field, queuedLink.value)
+        queuedLink.resolve(true)
+        assert.equal(await linkWrite, true)
+        assert.equal(settings.getHostSync('linkEnabled').phase, 'ready')
+        assert.equal(settings.getOpenMode().enabled, false)
+        assert.equal(JSON.parse(harness.storage.getItem(KEY)).openMode.enabled, false)
+        assert.deepEqual(form.writes, [['shellEnabled', false], ['linkEnabled', false]])
+      })
+    })
+
+    it('keeps the previous value on a Host refusal and lets the same toggle retry', async () => {
+      let refuse = true
+      const form = createConfigFormStub({
+        set(field, value, api) {
+          if (refuse) {
+            refuse = false
+            return Promise.resolve(false)
+          }
+          api.updateValue(field, value)
+          return Promise.resolve(true)
+        },
+      })
+      const harness = createHostSettingsHarness({ form })
+      await withFakeGlobals({ localStorage: harness.storage }, async () => {
+        client.apply(harness.ctx)
+        const settings = settingsInjectOf(harness.ctx)
+
+        assert.equal(await settings.onToggle('shellEnabled', false), false)
+        assert.deepEqual(settings.getHostSync('shellEnabled'), { phase: 'failed', error: 'refused' })
+        // Neither half moved: the browser still thinks it is on and the stored
+        // pref is untouched, which also keeps the switch in its old position.
+        assert.equal(settings.getShellEnabled(), true)
+        assert.equal(JSON.parse(harness.storage.getItem(KEY)).shellEnabled ?? true, true)
+
+        assert.equal(await settings.onToggle('shellEnabled', false), true)
+        assert.deepEqual(settings.getHostSync('shellEnabled'), { phase: 'ready', error: null })
+        assert.equal(settings.getShellEnabled(), false)
+        assert.equal(JSON.parse(harness.storage.getItem(KEY)).shellEnabled, false)
+        assert.deepEqual(form.writes, [['shellEnabled', false], ['shellEnabled', false]])
+      })
+    })
+
+    it('reports a rejected transport without changing local state or leaking an unhandled rejection', async () => {
+      const form = createConfigFormStub({
+        set() {
+          return Promise.reject(new Error('host disconnected'))
+        },
+      })
+      const harness = createHostSettingsHarness({ form })
+      await withFakeGlobals({ localStorage: harness.storage }, async () => {
+        client.apply(harness.ctx)
+        const settings = settingsInjectOf(harness.ctx)
+
+        assert.equal(await settings.onToggle('shellEnabled', false), false)
+        assert.deepEqual(settings.getHostSync('shellEnabled'), { phase: 'failed', error: 'transport' })
+        assert.equal(settings.getShellEnabled(), true)
+        assert.equal(JSON.parse(harness.storage.getItem(KEY)).shellEnabled, undefined)
+      })
+    })
+
+    it('clears a stale refusal when a later Host snapshot reaches the requested value', async () => {
+      const form = createConfigFormStub({
+        set() {
+          return Promise.resolve(false)
+        },
+      })
+      const harness = createHostSettingsHarness({ form })
+      await withFakeGlobals({ localStorage: harness.storage }, async () => {
+        client.apply(harness.ctx)
+        const settings = settingsInjectOf(harness.ctx)
+
+        assert.equal(await settings.onToggle('shellEnabled', false), false)
+        assert.deepEqual(settings.getHostSync('shellEnabled'), { phase: 'failed', error: 'refused' })
+        // The Host later converges to the requested value from elsewhere; the
+        // snapshot is authoritative and the old error must not sit beside a
+        // switch that now shows the requested state.
+        form.updateValue('shellEnabled', false)
+        assert.deepEqual(settings.getHostSync('shellEnabled'), { phase: 'ready', error: null })
+        assert.equal(settings.getShellEnabled(), false)
+      })
+    })
+
+    it('accepts a skipped write when the Host already holds the requested value', async () => {
+      const form = createConfigFormStub({
+        set(field, value, api) {
+          api.updateValue(field, value)
+          // ConfigForm.set can answer false for a skipped write. The snapshot
+          // now already matches what was asked, so this is not a failure.
+          return Promise.resolve(false)
+        },
+      })
+      const harness = createHostSettingsHarness({ form })
+      await withFakeGlobals({ localStorage: harness.storage }, async () => {
+        client.apply(harness.ctx)
+        const settings = settingsInjectOf(harness.ctx)
+
+        assert.equal(await settings.onToggle('shellEnabled', false), true)
+        assert.deepEqual(settings.getHostSync('shellEnabled'), { phase: 'ready', error: null })
+        assert.equal(settings.getShellEnabled(), false)
+      })
+    })
+
+    it('mirrors Host snapshots into local prefs and follows later Host changes', async () => {
+      const form = createConfigFormStub({ status: 'loading' })
+      const harness = createHostSettingsHarness({ form })
+      await withFakeGlobals({ localStorage: harness.storage }, async () => {
+        client.apply(harness.ctx)
+        const settings = settingsInjectOf(harness.ctx)
+        assert.equal(settings.getHostSync('shellEnabled').phase, 'loading')
+        assert.equal(settings.getHostSync('linkEnabled').phase, 'loading')
+        assert.equal(settings.getShellEnabled(), true)
+        assert.equal(settings.getOpenMode().enabled, true)
+        assert.equal(form.writes.length, 0)
+
+        form.update({
+          status: 'ready',
+          writable: true,
+          value: { linkEnabled: false, shellEnabled: false },
+        })
+        assert.equal(settings.getHostSync('shellEnabled').phase, 'ready')
+        assert.equal(settings.getHostSync('linkEnabled').phase, 'ready')
+        assert.equal(settings.getShellEnabled(), false)
+        assert.equal(settings.getOpenMode().enabled, false)
+        assert.equal(JSON.parse(harness.storage.getItem(KEY)).shellEnabled, false)
+        assert.equal(JSON.parse(harness.storage.getItem(KEY)).openMode.enabled, false)
+
+        form.update({ value: { linkEnabled: true, shellEnabled: true } })
+        assert.equal(settings.getShellEnabled(), true)
+        assert.equal(settings.getOpenMode().enabled, true)
+
+        runCleanups(harness.ctx.effects)
+        assert.equal(form.listeners.size, 0, 'unload unsubscribes from the Host snapshot')
+        form.update({ value: { linkEnabled: false, shellEnabled: false } })
+        assert.equal(settings.getShellEnabled(), true, 'a stopped subscription no longer writes prefs')
+        assert.equal(settings.getOpenMode().enabled, true)
+      })
+    })
+
+    it('does not offer a write when the Host form is read-only or unavailable', async () => {
+      const readOnly = createConfigFormStub({ writable: false })
+      const readOnlyHarness = createHostSettingsHarness({ form: readOnly })
+      await withFakeGlobals({ localStorage: readOnlyHarness.storage }, async () => {
+        client.apply(readOnlyHarness.ctx)
+        const settings = settingsInjectOf(readOnlyHarness.ctx)
+        assert.deepEqual(settings.getHostSync('shellEnabled'), { phase: 'readonly', error: null })
+        assert.equal(await settings.onToggle('shellEnabled', false), false)
+        assert.equal(readOnly.writes.length, 0)
+        assert.equal(settings.getShellEnabled(), true)
+        runCleanups(readOnlyHarness.ctx.effects)
+      })
+
+      const unavailable = createConfigFormStub({ status: 'unavailable' })
+      const unavailableHarness = createHostSettingsHarness({ form: unavailable })
+      await withFakeGlobals({ localStorage: unavailableHarness.storage }, async () => {
+        client.apply(unavailableHarness.ctx)
+        const settings = settingsInjectOf(unavailableHarness.ctx)
+        assert.deepEqual(settings.getHostSync('shellEnabled'), { phase: 'unavailable', error: null })
+        assert.equal(await settings.onToggle('shellEnabled', false), false)
+        assert.equal(unavailable.writes.length, 0)
+        assert.equal(settings.getShellEnabled(), true)
+        runCleanups(unavailableHarness.ctx.effects)
+      })
     })
   })
 

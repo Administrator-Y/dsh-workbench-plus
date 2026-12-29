@@ -621,6 +621,41 @@
       shows(metrics.roundShapes.chipProbes))
   }
 
+  function checkHostFeedback() {
+    var refusedRoot = document.getElementById('host-feedback-refused')
+    var pendingRoot = document.getElementById('host-feedback-pending')
+    var refused = refusedRoot.querySelector('.wbp-hostSync')
+    var pending = pendingRoot.querySelector('.wbp-hostSync')
+    var retry = refused.querySelector('.wbp-hostRetry')
+    var refusedSwitch = refusedRoot.querySelector('.wbp-switch')
+    var pendingSwitch = pendingRoot.querySelector('.wbp-switch')
+    var refusedStyle = window.getComputedStyle(refused)
+    var pendingStyle = window.getComputedStyle(pending)
+    var retryStyle = window.getComputedStyle(retry)
+    metrics.hostFeedback = {
+      refused: { role: refused.getAttribute('role'), color: refusedStyle.color, display: refusedStyle.display },
+      pending: { role: pending.getAttribute('role'), color: pendingStyle.color, display: pendingStyle.display },
+      retry: { color: retryStyle.color, background: retryStyle.backgroundColor, borderWidth: retryStyle.borderTopWidth },
+      switches: { refusedDisabled: refusedSwitch.disabled, pendingDisabled: pendingSwitch.disabled, pendingBusy: pendingSwitch.getAttribute('aria-busy') },
+    }
+
+    check('host sync: refused row is an alert in the error colour with a retry button',
+      refused.getAttribute('role') === 'alert' && refused.getAttribute('data-phase') === 'failed'
+        && refusedStyle.color === 'rgb(239, 68, 68)' && retry !== null && retry.textContent === '重试'
+        && refusedSwitch.disabled === false,
+      shows(metrics.hostFeedback))
+    check('host sync: pending row is a status while the switch is disabled and busy',
+      pending.getAttribute('role') === 'status' && pending.getAttribute('data-phase') === 'pending'
+        && pendingStyle.color === 'rgb(143, 149, 158)' && pendingStyle.display === 'flex'
+        && pendingSwitch.disabled === true && pendingSwitch.getAttribute('aria-busy') === 'true'
+        && refusedSwitch.disabled === false,
+      shows(metrics.hostFeedback))
+    check('host sync: retry uses the business accent without a control fill or border',
+      retryStyle.color === 'rgb(37, 99, 235)' && retryStyle.backgroundColor === 'rgba(0, 0, 0, 0)'
+        && retryStyle.borderTopWidth === '0px',
+      shows(metrics.hostFeedback.retry))
+  }
+
   window.__runLayoutChecks = function () {
     checkWideFooter('footer-no-cost', { glyph: false })
     checkWideFooter('footer-cost-meter', { glyph: false, costMeter: true })
@@ -633,6 +668,7 @@
     checkDockSide()
     checkScreenReaderOnly()
     checkRoundShapes()
+    checkHostFeedback()
     return { checks: results, metrics: metrics }
   }
 })()

@@ -202,6 +202,25 @@ function dockSideSampleHtml() {
     + '<span class="fake-chrome" aria-hidden="true"><i></i><i></i><i></i></span>'
 }
 
+function hostFeedbackHtml() {
+  const row = (phase, message, retry) => '<div class="host-feedback-case">'
+    + '<div class="wbp-settingRow">'
+    + '<div class="wbp-settingCopy">'
+    + '<span class="wbp-settingLabel">启用终端自动识别</span>'
+    + '<span class="wbp-settingHint">关闭后本插件不再向「新建终端」补充 Shell。</span>'
+    + `<div class="wbp-hostSync" data-phase="${phase}" role="${phase === 'failed' ? 'alert' : 'status'}">`
+    + `<span class="wbp-hostSyncText">${message}</span>`
+    + (retry ? '<button type="button" class="wbp-hostRetry">重试</button>' : '')
+    + '</div></div>'
+    + '<button type="button" role="switch" class="wbp-switch" data-on="true" aria-checked="true" '
+    + `data-disabled="${phase === 'failed' ? 'false' : 'true'}" aria-busy="${phase === 'pending' ? 'true' : 'false'}"`
+    + `${phase === 'failed' || phase === 'ready' ? '' : ' disabled'}>`
+    + '<span class="wbp-switchTrack" data-on="true" aria-hidden="true"><span class="wbp-switchThumb"></span></span>'
+    + '</button></div></div>'
+  return `<div id="host-feedback-refused">${row('failed', 'Host 未接受这次修改，开关保持原值。', true)}</div>`
+    + `<div id="host-feedback-pending">${row('pending', '正在保存到 Host…', false)}</div>`
+}
+
 function buildHarnessHtml(barCss) {
   // Harness-only shell: sidebar frame, stage layout and representative colors
   // that do not come from the stylesheet under test. Kept clearly separate from
@@ -246,6 +265,7 @@ h2 { font: 600 12px/1.4 Consolas, ui-monospace, monospace; color: #444; margin: 
 .fake-split { flex: none; width: 28px; height: 28px; border-radius: 6px; background: var(--dsw-alias-bg-layer-2); }
 .fake-chrome { display: flex; flex: none; gap: 4px; }
 .fake-chrome i { display: block; width: 28px; height: 28px; border-radius: 6px; background: var(--dsw-alias-bg-layer-2); }
+.host-feedback-case { width: 330px; padding: 10px 12px; background: var(--dsw-alias-bg-base); border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; }
 `
   const custom = CUSTOM_BROWSER_PALETTE
   const bars = ['native', 'default', 'cool', 'soft', 'strong', 'custom']
@@ -293,6 +313,8 @@ ${meta('rail tone colors follow the palette')}
 </div>
 ${meta('Dock side — right-sidebar top-strip radiogroup')}
 <div class="dock-side-strip" id="dock-side-strip">${dockSideSampleHtml()}</div>
+${meta('Host-sync feedback — failed alert with retry, and pending status')}
+<div class="layout-grid">${hostFeedbackHtml()}</div>
 <script src="./layout-checks.js"></script>
 <script>window.__layoutReport = window.__runLayoutChecks();</script>
 </body>

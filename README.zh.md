@@ -13,6 +13,8 @@ DSH 工作台增强插件，提供四项互相独立、但都复用原有界面�
 
 设置页在「设置 → 工作台增强」，分为三个页签：**会话状态条**、**本地文件链接**、**右侧边栏**。其中「右侧边栏」页里有两个开关：**停靠** 和 **终端**。
 
+「启用终端自动识别」和「接管本地文件链接」同时作用于页面与 Host：点击后先显示「正在保存到 Host…」，**只有 Host 接受后开关才会翻转并生效**；写入失败时开关保持原值，并在下方显示原因与「重试」。打开设置页和 Host 快照变化时，以 Host 的实际状态为准校准开关，不把本地旧值当作成功。
+
 ## 功能
 
 ### 终端自动识别
@@ -267,8 +269,8 @@ dsh plugin --profile desktop add github:Administrator-Y/dsh-workbench-plus
 ```powershell
 cd <插件目录>
 npm ci              # 仅安装本地测试依赖（@deepseek-ai/schemastery 的 test/stubs 替身）
-npm test            # 266 条 Node 单测（假 DOM，不启动浏览器）
-npm run test:ui     # 147 项真实浏览器布局/配色回归（headless Chrome/Chromium/Edge）
+npm test            # 278 条 Node 单测（假 DOM，不启动浏览器）
+npm run test:ui     # 150 项真实浏览器布局/配色回归（headless Chrome/Chromium/Edge）
 npm run verify:pack # 市场截图资产 + 打包内容 + tgz 干净安装校验（不发布）
 npm run verify      # 语法检查 + 以上全部
 ```
@@ -288,7 +290,7 @@ lib/index.js          # host：terminalController.shells 集成与缓存
 lib/shells.js         # 纯探测/合并逻辑
 lib/client.js         # 浏览器：底部停靠、菜单、拖拽手柄、持久化
 locale/*.json         # 插件页元信息
-test/*.test.mjs       # Node 内置 test runner（当前 266 条）
+test/*.test.mjs       # Node 内置 test runner（当前 278 条）
 scripts/              # 真实浏览器布局回归、打包校验
 test/fixtures/ui/     # 第一方/同行插件 footer CSS 夹具与浏览器断言
 .github/workflows/ci.yml # CI：单测 + 真实浏览器回归 + 打包校验

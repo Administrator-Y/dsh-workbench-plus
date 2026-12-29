@@ -11,6 +11,8 @@ A DSH plugin that supplements four existing surfaces without adding a new sideba
 
 The settings page lives in **Settings → Workbench Plus** and has three tabs: **Status bar**, **Local file links**, and **Right sidebar**. The Right sidebar tab contains two switches: **Docking** and **Terminal**.
 
+Two switches span both the page and the Host: **Enable terminal auto-detection** and **Take over local file links**. On click they first show “Saving to host…”, and the switch only flips after the Host accepts the write. A failed write leaves the previous value in place and shows the reason plus **Retry** below it. Opening the settings page or receiving a Host snapshot recalibrates the switch from the Host's actual state instead of treating a stale local value as success.
+
 ## Features
 
 ### Shell auto-detection
@@ -268,8 +270,8 @@ No build step; `lib/client.js` is a hand-written bundle in DSH's ModuleLoader fo
 ```powershell
 cd <插件目录>
 npm ci              # installs only the local test stub for @deepseek-ai/schemastery
-npm test            # 266 Node unit tests (fake DOM, no browser)
-npm run test:ui     # 147 real-browser layout / palette checks (headless Chrome/Chromium/Edge)
+npm test            # 278 Node unit tests (fake DOM, no browser)
+npm run test:ui     # 150 real-browser layout / palette checks (headless Chrome/Chromium/Edge)
 npm run verify:pack # market screenshot assets + tarball contents + clean-install verification (does not publish)
 npm run verify      # syntax check + all of the above
 ```

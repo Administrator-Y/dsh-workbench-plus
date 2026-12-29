@@ -956,8 +956,9 @@ describe('status bar styles', () => {
     // the call site must actually reach the service.
     const call = source.indexOf('function syncHostFlag')
     assert.ok(call !== -1, 'the shared Host-sync helper is present')
-    const body = source.slice(call, call + 600)
-    assert.match(body, /ctx\.configForms\.get\(ENTRY_ID\)/u)
+    const install = source.indexOf('function installHostSync')
+    assert.ok(install !== -1, 'the subscription helper is present')
+    assert.match(source.slice(install, install + 1600), /ctx\.configForms\.get\(ENTRY_ID\)/u)
     assert.match(source, /function syncLinkEnabled\(enabled\)/u, 'the link switch is mirrored')
     assert.match(source, /function syncShellEnabled\(enabled\)/u, 'the terminal switch is mirrored')
   })
@@ -1771,9 +1772,51 @@ describe('settings inject surface', () => {
       'onOpenMode:',
       'getDockEnabled:',
       'getShellEnabled:',
+      'getHostSync:',
     ]) {
       assert.ok(segment.includes(key), 'the inject factory must supply ' + key)
     }
+  })
+})
+
+describe('Host sync feedback', () => {
+  it('maps every Host-sync phase to its own copy key', () => {
+    assert.equal(internals.hostSyncCopyKey({ phase: 'loading' }), 'hostSyncReading')
+    assert.equal(internals.hostSyncCopyKey({ phase: 'pending' }), 'hostSyncPending')
+    assert.equal(internals.hostSyncCopyKey({ phase: 'unavailable' }), 'hostSyncUnavailable')
+    assert.equal(internals.hostSyncCopyKey({ phase: 'readonly' }), 'hostSyncReadOnly')
+    assert.equal(internals.hostSyncCopyKey({ phase: 'failed', error: 'refused' }), 'hostSyncRefused')
+    assert.equal(internals.hostSyncCopyKey({ phase: 'failed', error: 'transport' }), 'hostSyncTransport')
+    assert.equal(internals.hostSyncCopyKey({ phase: 'ready', error: null }), null)
+    assert.equal(internals.hostSyncCopyKey(null), null)
+  })
+
+  it('renders failures as alerts with a retry action and progress as a status', () => {
+    const retried = []
+    const failed = internals.hostSyncFeedback((key) => `T:${key}`, { phase: 'failed', error: 'refused' }, () => retried.push('retry'))
+    assert.equal(failed.props.role, 'alert')
+    assert.equal(failed.props['data-phase'], 'failed')
+    const failedNodes = collectNodes(failed)
+    assert.ok(failedNodes.some((node) => node.props.className === 'wbp-hostSyncText' && node.children[0] === 'T:hostSyncRefused'))
+    const retry = failedNodes.find((node) => node.type === 'button' && node.props.className === 'wbp-hostRetry')
+    assert.ok(retry, 'the failed message carries a retry button')
+    retry.props.onClick()
+    assert.deepEqual(retried, ['retry'])
+
+    const pending = internals.hostSyncFeedback((key) => `T:${key}`, { phase: 'pending', error: null }, () => retried.push('retry'))
+    assert.equal(pending.props.role, 'status')
+    assert.equal(pending.props['data-phase'], 'pending')
+    assert.equal(collectNodes(pending).some((node) => node.type === 'button'), false)
+    assert.equal(internals.hostSyncFeedback((key) => key, { phase: 'ready', error: null }, () => {}), null)
+  })
+
+  it('reads Host-sync state without requiring the new getter from old callers', () => {
+    assert.deepEqual(internals.readHostSync({ getHostSync: () => ({ phase: 'failed', error: 'transport' }) }, 'shellEnabled'), {
+      phase: 'failed',
+      error: 'transport',
+    })
+    assert.deepEqual(internals.readHostSync({}, 'shellEnabled'), { phase: 'ready', error: null })
+    assert.deepEqual(internals.readHostSync({ getHostSync() { throw new Error('gone') } }, 'shellEnabled'), { phase: 'ready', error: null })
   })
 })
 
@@ -1803,6 +1846,27 @@ describe('local-file settings state', () => {
     assert.match(slice, /subscribe: props\.subscribe/u, 'subscribe is threaded through')
     assert.match(slice, /getOpenMode: props\.getOpenMode/u)
     assert.match(slice, /onOpenMode: props\.onOpenMode/u)
+    assert.match(slice, /getHostSync: props\.getHostSync/u)
+  })
+
+  it('shows Host-sync pending on the local-file master switch while keeping its other controls', () => {
+    const tree = internals.LocalFileSettings({
+      t: (key) => `T:${key}`,
+      getOpenMode: () => ({ ...internals.defaultOpenMode(), enabled: true }),
+      onOpenMode: () => true,
+      getHostSync: (field) => field === 'linkEnabled' ? { phase: 'pending', error: null } : { phase: 'ready', error: null },
+      subscribe: () => () => {},
+    })
+    const nodes = collectNodes(tree)
+    const switches = nodes.filter((node) => node.type === 'button' && node.props.role === 'switch')
+    assert.equal(switches.length, 1)
+    assert.equal(switches[0].props.disabled, true)
+    assert.equal(switches[0].props['aria-busy'], 'true')
+    assert.equal(switches[0].props['data-disabled'], 'true')
+    const notice = nodes.find((node) => node.props.className === 'wbp-hostSync')
+    assert.equal(notice.props.role, 'status')
+    assert.equal(notice.props['data-phase'], 'pending')
+    assert.equal(nodes.some((node) => node.props.className === 'wbp-hostSyncText' && node.children[0] === 'T:hostSyncPending'), true)
   })
 })
 
@@ -1862,6 +1926,7 @@ describe('right-sidebar feature switches', () => {
     const slice = source.slice(mount, mount + 420)
     assert.match(slice, /getDockEnabled: props\.getDockEnabled/u)
     assert.match(slice, /getShellEnabled: props\.getShellEnabled/u)
+    assert.match(slice, /getHostSync: props\.getHostSync/u)
     assert.match(slice, /subscribe: props\.subscribe/u)
     assert.match(slice, /onToggle: props\.onToggle/u)
     // The settings registration supplies both getters; without them the panel
@@ -1870,6 +1935,46 @@ describe('right-sidebar feature switches', () => {
     const segment = source.slice(reg, reg + 950)
     assert.match(segment, /getDockEnabled: getDockEnabled/u)
     assert.match(segment, /getShellEnabled: getShellEnabled/u)
+    assert.match(segment, /getHostSync: getHostSync/u)
+  })
+
+  it('shows Host-sync progress and a retryable refusal on the terminal switch', () => {
+    const baseProps = {
+      t: (key) => `T:${key}`,
+      getDockEnabled: () => true,
+      getShellEnabled: () => true,
+      subscribe: () => () => {},
+      onToggle: () => {},
+    }
+    const hostState = (field, phase) => field === 'shellEnabled' ? { phase, error: phase === 'failed' ? 'refused' : null } : { phase: 'ready', error: null }
+
+    const pending = collect(internals.SidebarSettings({
+      ...baseProps,
+      getHostSync: (field) => hostState(field, 'pending'),
+    }))
+    const pendingSwitches = pending.filter((node) => node.type === 'button' && node.props.role === 'switch')
+    assert.equal(pendingSwitches[1].props.disabled, true, 'pending disables the terminal switch')
+    assert.equal(pendingSwitches[1].props['aria-busy'], 'true')
+    assert.equal(pendingSwitches[1].props['data-disabled'], 'true')
+    const pendingNotice = pending.find((node) => node.props.className === 'wbp-hostSync')
+    assert.equal(pendingNotice.props.role, 'status')
+    assert.equal(pendingNotice.props['data-phase'], 'pending')
+
+    const calls = []
+    const failed = collect(internals.SidebarSettings({
+      ...baseProps,
+      onToggle: (key, value) => calls.push([key, value]),
+      getHostSync: (field) => hostState(field, 'failed'),
+    }))
+    const failedSwitches = failed.filter((node) => node.type === 'button' && node.props.role === 'switch')
+    assert.equal(failedSwitches[1].props.disabled, false, 'a refusal can be retried from the switch row')
+    const failedNotice = failed.find((node) => node.props.className === 'wbp-hostSync')
+    assert.equal(failedNotice.props.role, 'alert')
+    assert.equal(failedNotice.props['data-phase'], 'failed')
+    const retry = failed.find((node) => node.type === 'button' && node.props.className === 'wbp-hostRetry')
+    assert.ok(retry, 'the failed row offers a retry button')
+    retry.props.onClick()
+    assert.deepEqual(calls, [['shellEnabled', false]], 'retry asks for the value that failed')
   })
 
   it('keeps both switch labels and hints short and scoped to this plugin', () => {
