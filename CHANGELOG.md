@@ -6,6 +6,19 @@
 
 ---
 
+## [0.9.32] — 2026-12-29
+
+### 修复
+
+- **禁用/卸载插件后 Shell 补充不还原**：`terminalController` 经 Cordis 追踪代理暴露，每次读取 `shells` 都会生成新的 shadow Proxy，`restore()` 里 `controller.shells === patched` 的等号判断恒假，导致包装器在插件停用、卸载或升级后一直生效到重启 DSH。现在按 own property descriptor 判断补丁归属，并优先保存 raw own 方法；继承方法仍通过删除 own 属性还原。已用真实 Cordis 4.3 代理探针验证 `fiber.dispose()` 后 `shells()` 回到 stock 列表。
+- **WindowsApps 的 `bash.exe` 别名被识别成 Bash**：`%LOCALAPPDATA%\Microsoft\WindowsApps\bash.exe` 是 WSL 的 App Execution Alias，解析后指向 `wsl.exe`。`discoverBash` 现在只在解析目标的 basename 为 `bash` 时收录该条目，不再生成名为 Bash、实际执行 `wsl.exe -i` 的必坏菜单项；PATH 查询会跳过被拒绝的别名并继续查找后面的真实 bash。
+
+### 测试
+
+- 单测 **281** 条（在 0.9.31 的 278 条基础上 +3）：新增「每次读方法都返回新代理」的还原用例（own 方法与原型方法各一条）、以及 `bash.exe -> wsl.exe` 假 symlink 别名用例；真实浏览器布局断言维持 **150** 项。
+
+---
+
 ## [0.9.31] — 2026-12-29
 
 ### 修复

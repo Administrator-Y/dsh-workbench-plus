@@ -176,7 +176,7 @@ This route needs **no git** on the machine and does not touch GitHub.
 
 ### Option 2 — install a local tarball from the DSH UI
 
-1. Download `dsh-workbench-plus-0.9.30.tgz` from [Releases](https://github.com/Administrator-Y/dsh-workbench-plus/releases) to anywhere stable on the machine.
+1. Download `dsh-workbench-plus-0.9.32.tgz` from [Releases](https://github.com/Administrator-Y/dsh-workbench-plus/releases) to anywhere stable on the machine.
 2. Open DSH → **Plugins** in the left sidebar → **Add plugin**.
 3. Paste the **absolute path** of the tarball, or the absolute path of the unpacked directory, then click **Install**.
 4. Under **Installed**, make sure the **Workbench Plus** switch is **on**.
@@ -270,7 +270,7 @@ No build step; `lib/client.js` is a hand-written bundle in DSH's ModuleLoader fo
 ```powershell
 cd <插件目录>
 npm ci              # installs only the local test stub for @deepseek-ai/schemastery
-npm test            # 278 Node unit tests (fake DOM, no browser)
+npm test            # 281 Node unit tests (fake DOM, no browser)
 npm run test:ui     # 150 real-browser layout / palette checks (headless Chrome/Chromium/Edge)
 npm run verify:pack # market screenshot assets + tarball contents + clean-install verification (does not publish)
 npm run verify      # syntax check + all of the above

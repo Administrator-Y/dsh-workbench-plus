@@ -23,7 +23,7 @@
 | `lib/client.js` | Client 半 | **手写** `window.__ModuleLoader__` bundle，无构建步骤 |
 | `locale/` | 卡片文案 | zh/en JSON |
 | `cordis.patch.yml` | bundle patch | `id` 必须与 `package.json name`、client bundle `id` 三者一致 |
-| `test/` | `node:test` 单测 + `fixtures/ui/` 浏览器回归夹具 | 当前 278 条单测，必须保持全绿 |
+| `test/` | `node:test` 单测 + `fixtures/ui/` 浏览器回归夹具 | 当前 281 条单测，必须保持全绿 |
 | `scripts/` | 发布/浏览器校验脚本 | `ui-layout-check.mjs`（headless Chrome，150 项断言）、`verify-pack.mjs`（市场资产 + 打包内容 + 干净安装，不发布） |
 | `.github/workflows/ci.yml` | GitHub Actions | 语法检查 → 单测 → 真实浏览器布局回归 → 打包校验，全部通过才算绿 |
 | `docs/` | 设计与审计文档 | 索引见 `docs/README.md` |
@@ -33,7 +33,7 @@
 ```powershell
 cd D:\dshplugin\dsh-workbench-plus
 npm ci            # 只安装本地测试依赖 @deepseek-ai/schemastery → test/stubs/schemastery（干净 clone / CI 必跑）
-npm test          # node --test test/shells.test.mjs test/client.test.mjs test/statusbar.test.mjs test/skill.test.mjs（278 条）
+npm test          # node --test test/shells.test.mjs test/client.test.mjs test/statusbar.test.mjs test/skill.test.mjs（281 条）
 npm run test:ui   # node scripts/ui-layout-check.mjs —— headless Chrome 真实浏览器布局/配色回归（150 项断言，需本机 Chrome/Chromium/Edge，可用 WBP_CHROME_PATH 覆盖）
 npm run verify:pack # node scripts/verify-pack.mjs —— 市场截图资产校验 + npm pack 内容白名单 + 干净目录安装 tgz（不发布）
 npm run verify    # check + test + test:ui + verify:pack
@@ -138,7 +138,7 @@ props.useSessionStatus(state => state) // Map<id, {running, pendingInteraction, 
 - **多 Session / pane 变化**：`document.querySelectorAll("[data-dockkit-strip-chrome]")` 可能命中多个保留 Session；每个 strip 各插一份、同一个 `choosePosition` 更新全部。`[data-rightbar-col]` 的 MutationObserver 只观察 **childList + subtree**；回调先用 `dockSideMutationRelevant(records)` 检查 added/removed 节点是否命中 strip-chrome / split / 自己的根节点，避免 rightbar 中终端/预览流式 DOM 触发每帧重扫；命中后 `scheduleDockSideRefresh` 用 rAF 合并。观察器是不可用 MutationObserver 时的增强，1s heartbeat 仍会 `ensureDockSideControls()` 兜底。如果某个 strip 不再有直接子节点 `[data-dockkit-strip-chrome]`（分栏/pane move），`ensureDockSideControls` 要移除其根并从 `dockSideRoots` splice。`isConnected === false` 的根要 splice。observer 的 host（`[data-rightbar-col]`）更换时 release 旧 observer 再观察新 host。`dispose()` 必须释放 observer / rAF / 根节点。
 - **键盘/可访问性**：radiogroup 内 ArrowLeft/Right/Up/Down 都在两态间切换；`event.preventDefault()` 后 `choosePosition(next)`，再把焦点移到新选中按钮（`aria-checked="true"`）；`tabindex` 只有选中项 `0`，其余 `-1`。click 用 `event.stopPropagation()` 不碰宿主焦点逻辑。`aria-label` 和 `data-wbp-dock-tip` 都由 `translate(t, ...)` 现取（sync 时更新，切换语言能跟上）；locale 字典 zh/en 必须同时加 `dockSideLabel` / `dockSideRight` / `dockSideBottom`，键集合一致断言会守住。
 - **CSS**：规则在 `DOCK_CSS` 的最前面（`@media (min-width:768px)` 外，所以窄窗口和加载前也作用），选择器全是 `.wbp-dock-side` / `.wbp-dock-sideBtn`，不要碰第一方 `.tabStrip`/`.iconButton`。组：inline-flex、高 28px、border-box、1px 边框、radius = `--dsw-radius-sm`；按钮 24×24、padding 3px（24 − 2 border − 6 padding = 16px 内容宽）、`border:1px solid transparent`。图标 `svg` 必须有 `flex: none` —— 否则它作为 flex item 会被缩到 14px。选中：`aria-checked="true"` → border/color `--dsw-alias-state-business-primary`、background `color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent)`；未选中 color `--dsw-alias-label-secondary`；hover 用 `--dsw-alias-interactive-bg-hover`。tooltip 用 `::after { content: attr(data-wbp-dock-tip); ... }`（背景 `--dsw-alias-tooltip-bg`、字色 `--dsw-alias-tooltip-label`、13px/20px、hidden + opacity 0；hover/focus-visible 显形）。`prefers-reduced-motion` 下 no transition。**不要用 `title=` 代替 CSS tooltip**。测试在真实 `.tabStrip` flex 项中 computed display 会由 inline-flex blockify 成 `flex`，UI 断言按 `flex` 写。
-- **测试**：`test/client.test.mjs` 的 `Dock side top-strip control` 覆盖插入/锚点、glyph、click + 持久化、键盘焦点、dockEnabled 关→开、晚到 strip（观察器 callback→rAF）/ chrome 移走删除 / 回归、多个 strip 同步、querySelectorAll 抛错 fail-open；`dock stylesheet` 锁定 `.wbp-dock-side*` 规则与 token；`retired More-tools dock rows` 断言不再注册 `sidebar.right.tab.guide.actions`、不注入该名称、其它 slot 抛错仍不影响启动。`test/fixtures/ui/layout-checks.js` 的 `checkDockSide` 在 headless Chrome 里验证 28px 组高 / 两枚 24px 按钮 / 16px icon、选中主色边框底色、未选中色、tooltip content 与 hidden，`ui-layout-check.mjs` 现在把 `DOCK_CSS` 和 `BAR_CSS` 一起注入 harness。当前 **278 单测 / 150 UI 断言**。0.9.25–0.9.27 已发布到 npm；0.9.28 适配 DSH 0.4.0-rc.1；0.9.29 修复 DSH 0.4 全局 `corner-shape` 主题把状态圆点变成圆角方形的问题。
+- **测试**：`test/client.test.mjs` 的 `Dock side top-strip control` 覆盖插入/锚点、glyph、click + 持久化、键盘焦点、dockEnabled 关→开、晚到 strip（观察器 callback→rAF）/ chrome 移走删除 / 回归、多个 strip 同步、querySelectorAll 抛错 fail-open；`dock stylesheet` 锁定 `.wbp-dock-side*` 规则与 token；`retired More-tools dock rows` 断言不再注册 `sidebar.right.tab.guide.actions`、不注入该名称、其它 slot 抛错仍不影响启动。`test/fixtures/ui/layout-checks.js` 的 `checkDockSide` 在 headless Chrome 里验证 28px 组高 / 两枚 24px 按钮 / 16px icon、选中主色边框底色、未选中色、tooltip content 与 hidden，`ui-layout-check.mjs` 现在把 `DOCK_CSS` 和 `BAR_CSS` 一起注入 harness。当前 **281 单测 / 150 UI 断言**。0.9.25–0.9.27 已发布到 npm；0.9.28 适配 DSH 0.4.0-rc.1；0.9.29 修复 DSH 0.4 全局 `corner-shape` 主题把状态圆点变成圆角方形的问题。
 
 ## 更多工具停靠行已移除（0.9.26）
 
@@ -227,6 +227,7 @@ export const inject = ['skills']            // ❌ 整个插件会卡死
 ## 兼容与边界
 
 - 不替换第一方终端/侧栏视图；只依赖第一方稳定 DOM 属性与 service（清单见 `docs/compat-dsh-0.2.2-rc.1.md`），缺失时 fail-open。
+- **Shell 包装器还原与别名校验（0.9.32）**：`scope.get('terminalController')` 是 Cordis traceable 代理，每次读取方法属性都会生成新的 shadow Proxy，`controller.shells === patched` 恒假。`installShellDiscovery` 的 `restore()` 必须用 `Object.getOwnPropertyDescriptor(controller, 'shells')?.value === patched` 判权；捕获原始方法时优先从 own descriptor 取 raw 函数（继承方法 `hadOwn: false`，restore 删除 own 属性）。测试必须用「每次读函数都返回新代理」的 controller（见 `test/shells.test.mjs` 的 `traceableController`），普通对象测不出；真实 DSH 的 `TerminalController.shells` 是原型方法，`traceableController` 的继承方法用例对应这一形状。另：`%LOCALAPPDATA%\Microsoft\WindowsApps\bash.exe` 是 WSL 的 App Execution Alias，`readlink` 指向 `wsl.exe`；`findOnPath('bash')` 与显式 bash 候选都必须校验解析后的 basename 为 `bash`，否则会把 `wsl.exe -i` 当 Bash 加进菜单（`wsl.exe -i` 是无效参数）。
 - **DSH 0.4 Remote 契约（0.9.28）**：关联服务键改为 `remote:<namespace>`（`remote:desktopFiles` / `remote:session` / `remote:workspaceFiles`），属性访问仍是 `scope.remote.<namespace>`；`injectRemoteNamespace()` 同时注册冒号键与旧的 `remote.<namespace>`，首个回调绑定、同一命名空间只绑一次（0.2.x / 0.3.x 只认点号键）。`workspaceFiles.stat` 在 0.4 的形参是 `(sessionId, { path, hostId? }, signal)`，旧宿主是字符串 `path`；`installPathVerifier` 先按新形状调用，仅在 `gateway/bad-request` / `gateway/internal` / TypeError 时回退字符串，真实的 `workspace-file/not-found` 不重试。`desktopFiles.open` 的 `{ opened: true }` 由 Remote 载体包成 `{ ok: true, value }`，继续保持 `ok` 判定。改这三处必须同步 `test/client.test.mjs` 的双键注入 / stat 形状 / 回退用例。
 - 右侧栏只做「右侧 / 底部」；**不要**尝试做成独立 OS 窗口（桌面端单窗口且 `setWindowOpenHandler` 对 `window.open` 返回 deny）。
 - 不要改 DSH 内置的「右侧栏/右侧边栏」文案；插件只改自己的文案、图标与几何。

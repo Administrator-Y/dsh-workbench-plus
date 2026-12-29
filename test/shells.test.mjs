@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import { readFileSync } from 'node:fs'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readlink, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
@@ -32,6 +32,27 @@ after(async () => {
 async function touchExe(path) {
   await mkdir(dirname(path), { recursive: true })
   await writeFile(path, 'fake-executable')
+}
+
+/**
+ * Mimic Cordis' traceable service proxy: every method read returns a fresh
+ * shadow-method proxy, so `controller.shells === controller.shells` is false
+ * while calls still reach the method installed on the raw target.
+ * @param {object} target - raw controller instance.
+ * @returns {object} traceable proxy.
+ */
+function traceableController(target) {
+  return new Proxy(target, {
+    get(object, property, receiver) {
+      const value = Reflect.get(object, property, receiver)
+      if (typeof property === 'symbol' || typeof value !== 'function') return value
+      return new Proxy(value, {
+        apply(method, thisArg, args) {
+          return Reflect.apply(method, target, args)
+        },
+      })
+    },
+  })
 }
 
 describe('parseWslDistros', () => {
@@ -130,6 +151,65 @@ describe('detectInstalledShells', () => {
       runWsl: async () => Buffer.from('\uFEFFUbuntu\r\n', 'utf16le'),
     })
     assert.deepEqual(list, [{ path: join(bin, 'wsl.exe'), name: 'WSL: Ubuntu', args: ['-d', 'Ubuntu'] }])
+  })
+
+  it('drops a WindowsApps bash.exe alias that resolves to wsl.exe', async () => {
+    const base = join(root, 'bash-alias')
+    const programFiles = join(base, 'ProgramFiles')
+    const localAppData = join(base, 'LocalAppData')
+    const windowsApps = join(localAppData, 'Microsoft', 'WindowsApps')
+    const gitBin = join(base, 'Git', 'bin')
+    const alias = join(windowsApps, 'bash.exe')
+    const wslTarget = join(
+      programFiles,
+      'WindowsApps',
+      'MicrosoftCorporationII.WindowsSubsystemForLinux_2.4.13.0_x64__8wekyb3d8bbwe',
+      'wsl.exe',
+    )
+    const gitBash = join(gitBin, 'bash.exe')
+    await mkdir(windowsApps, { recursive: true })
+    await mkdir(programFiles, { recursive: true })
+    await touchExe(gitBash)
+
+    const same = (left, right) => normalizeForCompare(left, 'win32') === normalizeForCompare(right, 'win32')
+    const fsOps = {
+      async lstat(path, ...args) {
+        if (same(path, alias)) return { isSymbolicLink: () => true }
+        return lstat(path, ...args)
+      },
+      async readlink(path, ...args) {
+        if (same(path, alias)) return wslTarget
+        return readlink(path, ...args)
+      },
+      async stat(path, ...args) {
+        if (same(path, wslTarget)) {
+          return { isFile: () => true, isDirectory: () => false, isSymbolicLink: () => false, size: 1024 }
+        }
+        return stat(path, ...args)
+      },
+    }
+    const list = await detectInstalledShells({
+      platform: 'win32',
+      env: {
+        PATH: [windowsApps, gitBin].join(';'),
+        PATHEXT: '.EXE;.CMD;.BAT;.COM',
+        ProgramFiles: programFiles,
+        ProgramW6432: programFiles,
+        'ProgramFiles(x86)': programFiles,
+        LOCALAPPDATA: localAppData,
+        USERPROFILE: join(base, 'User'),
+        SystemRoot: join(base, 'Windows'),
+        SystemDrive: base,
+      },
+      fsOps,
+      runWsl: async () => Buffer.alloc(0),
+    })
+
+    // The alias points at wsl.exe, so it must not become a "Bash" row. The
+    // lookup must also keep walking PATH and find the real bash behind it.
+    assert.deepEqual(list.map((item) => item.name), ['Git Bash'])
+    assert.equal(list[0].path, gitBash)
+    assert.equal(list[0].args.join(' '), '-i')
   })
 
   it('returns an empty list when the environment has no shells', async () => {
@@ -239,6 +319,71 @@ describe('installShellDiscovery', () => {
     assert.deepEqual(afterRestore.map((item) => item.name), ['cmd.exe'])
   })
 
+  it('restores through a Cordis-style traceable proxy that wraps every method read', async () => {
+    const raw = { config: {}, shells: async () => stock }
+    const original = raw.shells
+    // Cordis returns a fresh shadow-method proxy from every read of a service
+    // method, so controller.shells === controller.shells is false. A restore
+    // that compares the two values never finds its own patch and leaves the
+    // wrapper installed after the plugin has been disposed.
+    const controller = traceableController(raw)
+    assert.notEqual(controller.shells, controller.shells, 'proxy makes method identity unstable')
+
+    const restore = installShellDiscovery(controller, {
+      discovery: { read: async () => extras },
+      log: { info() {}, warn() {} },
+      platform: 'win32',
+    })
+    assert.equal(controller.shells.__dshWorkbenchPlus, true)
+    assert.deepEqual(
+      (await controller.shells({}, undefined)).map((item) => item.name),
+      ['cmd.exe', 'Git Bash'],
+    )
+
+    restore()
+    assert.equal(Object.getOwnPropertyDescriptor(raw, 'shells').value, original)
+    assert.equal(Object.getOwnPropertyDescriptor(raw, Symbol.for('dsh-workbench-plus.shells')), undefined)
+    assert.equal(Object.getOwnPropertyDescriptor(raw, Symbol.for('dsh-workbench-plus.stock-shells')), undefined)
+    assert.deepEqual(
+      (await controller.shells({}, undefined)).map((item) => item.name),
+      ['cmd.exe'],
+    )
+  })
+
+  it('deletes its own patch through a traceable proxy when the stock method lives on the prototype', async () => {
+    class TerminalController {
+      constructor() {
+        this.config = {}
+      }
+      async shells() {
+        return stock
+      }
+    }
+    const raw = new TerminalController()
+    const prototypeMethod = TerminalController.prototype.shells
+    const controller = traceableController(raw)
+    const restore = installShellDiscovery(controller, {
+      discovery: { read: async () => extras },
+      log: { info() {}, warn() {} },
+      platform: 'win32',
+    })
+    assert.equal(Object.getOwnPropertyDescriptor(raw, 'shells').value.__dshWorkbenchPlus, true)
+    assert.deepEqual(
+      (await controller.shells({}, undefined)).map((item) => item.name),
+      ['cmd.exe', 'Git Bash'],
+    )
+
+    restore()
+    assert.equal(Object.getOwnPropertyDescriptor(raw, 'shells'), undefined)
+    assert.equal(raw.shells, prototypeMethod)
+    assert.equal(Object.getOwnPropertyDescriptor(raw, Symbol.for('dsh-workbench-plus.shells')), undefined)
+    assert.equal(Object.getOwnPropertyDescriptor(raw, Symbol.for('dsh-workbench-plus.stock-shells')), undefined)
+    assert.deepEqual(
+      (await controller.shells({}, undefined)).map((item) => item.name),
+      ['cmd.exe'],
+    )
+  })
+
   it('serves the untouched upstream list while its switch is off and follows live changes', async () => {
     // The switch is checked on every call, so the browser can turn terminal
     // auto-detection off/on without a remount. With it off the wrapper must not
@@ -288,6 +433,7 @@ describe('installShellDiscovery', () => {
 
   it('replaces a stale patch instead of stacking wrappers', async () => {
     const controller = { config: {}, shells: async () => stock }
+    const original = controller.shells
     const first = installShellDiscovery(controller, {
       discovery: { read: async () => extras },
       log: { info() {}, warn() {} },
@@ -298,13 +444,16 @@ describe('installShellDiscovery', () => {
       log: { info() {}, warn() {} },
       platform: 'win32',
     })
+    assert.equal(controller.shells.__dshWorkbenchPlus, true, 'the second install is the active patch')
     const merged = await controller.shells({}, undefined)
     assert.deepEqual(merged.map((item) => item.name), ['cmd.exe', 'Git Bash'])
     second()
-    // The first patch was already restored by the second installer.
-    assert.equal(controller.shells.__dshworkbenchPlus, undefined)
+    // The second installer restored the first patch before installing its own;
+    // disposing the second must therefore leave the original method in charge.
+    assert.equal(controller.shells, original)
+    assert.equal(controller.shells.__dshWorkbenchPlus, undefined)
     first()
-    assert.equal(controller.shells.__dshworkbenchPlus, undefined)
+    assert.equal(controller.shells, original, 'the already-disposed first installer is a no-op')
   })
 
   it('restores an inherited method by deleting the own property', async () => {
